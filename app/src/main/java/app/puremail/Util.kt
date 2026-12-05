@@ -25,7 +25,9 @@ val ACCOUNT_COLORS = intArrayOf(
 fun friendly(e: Throwable): String = when (e) {
     is AuthenticationFailedException ->
         "Anmeldung abgelehnt. Kennwort bzw. App-Passwort prüfen. (" + (e.message ?: "") + ")"
-    is MessagingException -> {
+    is MessagingException -> if ((e.message ?: "").contains("No login methods supported", ignoreCase = true)) {
+        "Der Server erlaubt keine Anmeldung mit Kennwort. Bei Microsoft-Konten (Outlook, Hotmail, Live) ist die Microsoft-Anmeldung nötig."
+    } else {
         val n = e.nextException
         if (n != null && n !== e) friendly(n) else (e.message ?: "Mailfehler")
     }

@@ -40,6 +40,11 @@ import androidx.compose.ui.unit.dp
 import app.puremail.data.MailRepository
 import app.puremail.friendly
 import app.puremail.mail.Autoconfig
+import app.puremail.mail.MicrosoftOAuth
+import android.content.Intent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import app.puremail.mail.ServerConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -73,10 +78,53 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
         note = cfg.note
     }
 
+    val ctx = LocalContext.current
+    val msMode = MicrosoftOAuth.isMicrosoft(email) && !manual
+    val oauthResult = MicrosoftOAuth.result.collectAsState().value
+
+    // Rücksprung aus dem Browser nach der Microsoft-Anmeldung
+    LaunchedEffect(oauthResult) {
+        val uri = oauthResult ?: return@LaunchedEffect
+        MicrosoftOAuth.result.value = null
+        busy = true
+        error = null
+        try {
+            val hint = MicrosoftOAuth.pending.value?.loginHint ?: email.trim()
+            val tokens = MicrosoftOAuth.finish(uri)
+            val mail = tokens.email ?: hint
+            repo.addOAuthAccount(mail, name.trim(), tokens)
+            onDone()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = friendly(e)
+        } finally {
+            busy = false
+        }
+    }
+
+    fun startMicrosoft() {
+        val mail = email.trim()
+        if (!MicrosoftOAuth.configured()) {
+            error = "Die Microsoft-Anmeldung ist in dieser Version noch nicht freigeschaltet (Client-ID fehlt)."
+            return
+        }
+        error = null
+        try {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, MicrosoftOAuth.begin(mail)))
+        } catch (e: Exception) {
+            error = "Kein Browser gefunden: " + friendly(e)
+        }
+    }
+
     fun submit() {
         val mail = email.trim()
         if (!mail.contains('@') || mail.startsWith("@") || mail.endsWith("@")) {
             error = "Bitte eine gültige E-Mail-Adresse eingeben."
+            return
+        }
+        if (msMode) {
+            startMicrosoft()
             return
         }
         if (password.isEmpty()) {
@@ -147,15 +195,23 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Kennwort / App-Passwort") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (msMode) {
+                Text(
+                    "Microsoft-Konto: Die Anmeldung erfolgt im Browser direkt bei Microsoft. PUREMAIL sieht dein Kennwort nicht.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Kennwort / App-Passwort") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -225,7 +281,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
 
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Button(onClick = { submit() }, enabled = !busy) {
-                    Text(if (manual) "Prüfen und hinzufügen" else "Konto hinzufügen")
+                    Text(if (msMode) "Mit Microsoft anmelden" else if (manual) "Prüfen und hinzufügen" else "Konto hinzufügen")
                 }
                 if (busy) {
                     CircularProgressIndicator(Modifier.padding(start = 16.dp))

@@ -12,6 +12,11 @@ import app.puremail.ACCOUNT_COLORS
 import app.puremail.mail.AttachmentInfo
 import app.puremail.mail.AttachmentJson
 import app.puremail.mail.MailClient
+import app.puremail.mail.MicrosoftOAuth
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.IOException
 import app.puremail.mail.ServerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +106,68 @@ class MailRepository(private val ctx: Context) {
         return id
     }
 
+    /** Konto mit Microsoft-Anmeldung (OAuth) anlegen. Server: outlook.office365.com / smtp-mail.outlook.com. */
+    suspend fun addOAuthAccount(email: String, displayName: String, tokens: MicrosoftOAuth.Tokens): Long {
+        val existing = db.accounts().allNow()
+        if (existing.any { it.email.equals(email, ignoreCase = true) }) {
+            throw IllegalStateException("Dieses Konto ist bereits eingerichtet.")
+        }
+        val acc = Account(
+            email = email,
+            displayName = displayName.ifBlank { email.substringBefore('@') },
+            username = email,
+            imapHost = "outlook.office365.com",
+            imapPort = 993,
+            imapSecurity = "SSL",
+            smtpHost = "smtp-mail.outlook.com",
+            smtpPort = 587,
+            smtpSecurity = "STARTTLS",
+            appendSent = false,
+            color = ACCOUNT_COLORS[existing.size % ACCOUNT_COLORS.size],
+            authType = "OAUTH_MS"
+        )
+        withContext(io) {
+            MailClient.testImap(acc, tokens.access)
+            MailClient.testSmtp(acc, tokens.access)
+        }
+        val id = db.accounts().insert(acc)
+        storeTokens(id, tokens)
+        try {
+            refreshFolders(id)
+        } catch (e: Exception) {
+            // Ordnerliste wird beim ersten Abruf erneut versucht
+        }
+        return id
+    }
+
+    private val tokenLock = Mutex()
+
+    private fun storeTokens(id: Long, t: MicrosoftOAuth.Tokens) {
+        val o = JSONObject()
+        o.put("a", t.access)
+        o.put("r", t.refresh)
+        o.put("e", t.expiresAt)
+        creds.setOAuth(id, o.toString())
+    }
+
+    /** Passwort bzw. gültiges Microsoft-Zugriffstoken (wird bei Bedarf erneuert). */
+    private suspend fun secret(a: Account): String {
+        if (a.authType != "OAUTH_MS") return creds.get(a.id)
+        return tokenLock.withLock {
+            val raw = creds.getOAuth(a.id) ?: throw IOException("Microsoft-Anmeldung fehlt. Konto bitte neu hinzufügen.")
+            val o = JSONObject(raw)
+            val access = o.optString("a")
+            val expires = o.optLong("e", 0L)
+            if (access.isNotEmpty() && expires - 120_000L > System.currentTimeMillis()) {
+                access
+            } else {
+                val t = MicrosoftOAuth.refresh(o.optString("r"))
+                storeTokens(a.id, t)
+                t.access
+            }
+        }
+    }
+
     suspend fun removeAccount(id: Long) {
         db.messages().deleteForAccount(id)
         db.folders().deleteForAccount(id)
@@ -110,7 +177,7 @@ class MailRepository(private val ctx: Context) {
 
     suspend fun refreshFolders(accountId: Long) {
         val a = db.accounts().get(accountId) ?: return
-        val list = withContext(io) { MailClient.listFolders(a, creds.get(a.id)) }
+        val list = withContext(io) { MailClient.listFolders(a, secret(a)) }
         db.withTransaction {
             db.folders().deleteForAccount(accountId)
             db.folders().insertAll(list)
@@ -122,7 +189,7 @@ class MailRepository(private val ctx: Context) {
     /** Liefert die neu hinzugekommenen ungelesenen Nachrichten (leer beim allerersten Abruf eines Ordners). */
     suspend fun syncFolder(accountId: Long, path: String, window: Int): List<MessageEntity> {
         val a = db.accounts().get(accountId) ?: return emptyList()
-        val pw = creds.get(a.id)
+        val pw = secret(a)
         val known = db.messages().uids(a.id, path).toSet()
         val r = withContext(io) { MailClient.fetchWindow(a, pw, path, window, known) }
         db.withTransaction {
@@ -146,7 +213,7 @@ class MailRepository(private val ctx: Context) {
         val m = db.messages().get(id) ?: return null
         if (m.bodyText != null) return m
         val a = db.accounts().get(m.accountId) ?: return m
-        val pw = creds.get(a.id)
+        val pw = secret(a)
         val r = withContext(io) { MailClient.fetchBody(a, pw, m.folder, m.uid) }
         db.messages().setBody(
             id,
@@ -177,7 +244,7 @@ class MailRepository(private val ctx: Context) {
     private suspend fun serverFlags(m: MessageEntity, seen: Boolean?, flagged: Boolean?) {
         try {
             val a = db.accounts().get(m.accountId) ?: return
-            MailClient.setFlags(a, creds.get(a.id), m.folder, m.uid, seen, flagged)
+            MailClient.setFlags(a, secret(a), m.folder, m.uid, seen, flagged)
         } catch (e: Exception) {
             // wird beim nächsten Abruf mit dem Server abgeglichen
         }
@@ -189,7 +256,7 @@ class MailRepository(private val ctx: Context) {
             try {
                 val a = db.accounts().get(m.accountId) ?: return@launch
                 val trash = db.folders().forAccountNow(a.id).firstOrNull { it.role == "TRASH" }?.path
-                MailClient.delete(a, creds.get(a.id), m.folder, m.uid, trash)
+                MailClient.delete(a, secret(a), m.folder, m.uid, trash)
             } catch (e: Exception) {
                 // Nachricht erscheint beim nächsten Abruf wieder, falls der Server das Löschen abgelehnt hat
             }
@@ -211,7 +278,7 @@ class MailRepository(private val ctx: Context) {
         val f = File(dir, m.id.toString() + "_" + att.path.replace('/', '-') + "_" + safe)
         if (!f.exists() || f.length() == 0L) {
             val a = db.accounts().get(m.accountId) ?: throw IllegalStateException("Konto nicht gefunden")
-            MailClient.downloadAttachment(a, creds.get(a.id), m.folder, m.uid, att.path, f)
+            MailClient.downloadAttachment(a, secret(a), m.folder, m.uid, att.path, f)
         }
         f
     }
@@ -221,7 +288,7 @@ class MailRepository(private val ctx: Context) {
     suspend fun send(accountId: Long, d: Draft) {
         withContext(io) {
             val a = db.accounts().get(accountId) ?: throw IllegalStateException("Konto nicht gefunden")
-            val pw = creds.get(a.id)
+            val pw = secret(a)
             val atts = d.attachments.map { readAttachment(it) }
             val refs = listOfNotNull(d.references, d.inReplyTo).joinToString(" ").ifBlank { null }
             val mail = MailClient.OutgoingMail(d.to, d.cc, d.bcc, d.subject, d.body, d.inReplyTo, refs, atts)

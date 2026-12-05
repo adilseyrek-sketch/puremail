@@ -59,7 +59,7 @@ object Autoconfig {
                 "live.com", "live.de", "msn.com"
             ),
             "outlook.office365.com", "smtp-mail.outlook.com", 587, "STARTTLS", false,
-            "Microsoft verlangt für IMAP meist OAuth; die Anmeldung mit Passwort kann abgelehnt werden."
+            "Microsoft-Konten melden sich über die Microsoft-Anmeldung an."
         )
         add(
             listOf("yahoo.com", "yahoo.de", "yahoo.co.uk", "ymail.com"),

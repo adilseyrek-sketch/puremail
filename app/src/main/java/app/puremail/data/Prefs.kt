@@ -67,6 +67,13 @@ class CredentialStore(ctx: Context) {
     }
 
     fun remove(accountId: Long) {
-        sp.edit().remove("pw_$accountId").apply()
+        sp.edit().remove("pw_$accountId").remove("oauth_$accountId").apply()
+    }
+
+    /** OAuth-Tokens als JSON: {"a": access, "r": refresh, "e": ablaufzeit} */
+    fun getOAuth(accountId: Long): String? = sp.getString("oauth_$accountId", null)
+
+    fun setOAuth(accountId: Long, json: String) {
+        sp.edit().putString("oauth_$accountId", json).commit()
     }
 }

@@ -66,8 +66,13 @@ object MailClient {
 
     // ---------------------------------------------------------------- Verbindung
 
-    private fun props(host: String, port: Int, security: String, proto: String): Properties {
+    private fun props(host: String, port: Int, security: String, proto: String, oauth: Boolean): Properties {
         val p = Properties()
+        if (oauth) {
+            p["mail.$proto.auth.mechanisms"] = "XOAUTH2"
+            p["mail.$proto.auth.login.disable"] = "true"
+            p["mail.$proto.auth.plain.disable"] = "true"
+        }
         p["mail.$proto.host"] = host
         p["mail.$proto.port"] = port.toString()
         p["mail.$proto.connectiontimeout"] = "20000"
@@ -85,7 +90,7 @@ object MailClient {
     }
 
     private fun openStore(a: Account, pw: String): Store {
-        val session = Session.getInstance(props(a.imapHost, a.imapPort, a.imapSecurity, "imap"))
+        val session = Session.getInstance(props(a.imapHost, a.imapPort, a.imapSecurity, "imap", a.authType == "OAUTH_MS"))
         val store = session.getStore("imap")
         store.connect(a.imapHost, a.imapPort, a.username, pw)
         return store
@@ -123,7 +128,7 @@ object MailClient {
     }
 
     fun testSmtp(a: Account, pw: String) {
-        val session = Session.getInstance(props(a.smtpHost, a.smtpPort, a.smtpSecurity, "smtp"))
+        val session = Session.getInstance(props(a.smtpHost, a.smtpPort, a.smtpSecurity, "smtp", a.authType == "OAUTH_MS"))
         val t = session.getTransport("smtp")
         try {
             t.connect(a.smtpHost, a.smtpPort, a.username, pw)
@@ -373,7 +378,7 @@ object MailClient {
     // ---------------------------------------------------------------- Senden
 
     fun send(a: Account, pw: String, mail: OutgoingMail): MimeMessage {
-        val session = Session.getInstance(props(a.smtpHost, a.smtpPort, a.smtpSecurity, "smtp"))
+        val session = Session.getInstance(props(a.smtpHost, a.smtpPort, a.smtpSecurity, "smtp", a.authType == "OAUTH_MS"))
         val msg = PureMimeMessage(session, a.email.substringAfter('@'))
         if (a.displayName.isBlank()) {
             msg.setFrom(InternetAddress(a.email))

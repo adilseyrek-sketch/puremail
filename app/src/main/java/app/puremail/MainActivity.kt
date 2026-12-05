@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.puremail.data.MailRepository
+import app.puremail.mail.MicrosoftOAuth
 import app.puremail.ui.AddAccountScreen
 import app.puremail.ui.ComposeScreen
 import app.puremail.ui.ListScreen
@@ -61,6 +62,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         val data: Uri? = intent?.data
+        if (data != null && data.scheme == "puremail" && data.host == "auth") {
+            MicrosoftOAuth.result.value = data
+            return
+        }
         if (data != null && data.scheme == "mailto") {
             mailto = try {
                 MailTo.parse(data).to ?: ""

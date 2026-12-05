@@ -1,7 +1,10 @@
 package app.puremail.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
@@ -27,7 +30,9 @@ data class Account(
     val smtpPort: Int,
     val smtpSecurity: String, // "SSL" oder "STARTTLS"
     val appendSent: Boolean,
-    val color: Int
+    val color: Int,
+    @ColumnInfo(defaultValue = "PASSWORD")
+    val authType: String = "PASSWORD" // "PASSWORD" oder "OAUTH_MS"
 )
 
 @Entity(tableName = "folders", primaryKeys = ["accountId", "path"])
@@ -191,7 +196,7 @@ interface VipDao {
 
 @Database(
     entities = [Account::class, FolderEntity::class, MessageEntity::class, AddressEntity::class, Vip::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -202,7 +207,15 @@ abstract class AppDb : RoomDatabase() {
     abstract fun vips(): VipDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN authType TEXT NOT NULL DEFAULT 'PASSWORD'")
+            }
+        }
+
         fun build(ctx: Context): AppDb =
-            Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "puremail.db").build()
+            Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "puremail.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }
