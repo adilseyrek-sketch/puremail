@@ -20,7 +20,7 @@ import java.security.SecureRandom
 object MicrosoftOAuth {
 
     /** Anwendungs-ID (Client) aus der App-Registrierung in Microsoft Entra. */
-    const val CLIENT_ID = "PLATZHALTER_CLIENT_ID"
+    const val CLIENT_ID = "d68fb403-e542-40c6-a083-6373e090fc7c"
     const val REDIRECT_URI = "puremail://auth"
 
     private const val AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
