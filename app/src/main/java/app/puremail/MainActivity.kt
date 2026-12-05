@@ -1,0 +1,154 @@
+package app.puremail
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.core.net.MailTo
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.puremail.data.MailRepository
+import app.puremail.ui.AddAccountScreen
+import app.puremail.ui.ComposeScreen
+import app.puremail.ui.ListScreen
+import app.puremail.ui.MessageScreen
+import app.puremail.ui.PureMailTheme
+import app.puremail.ui.SettingsScreen
+
+class MainActivity : ComponentActivity() {
+
+    private var mailto by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        val repo = (application as PureMailApp).repo
+        setContent {
+            PureMailTheme {
+                AppRoot(repo, mailto) { mailto = null }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val data: Uri? = intent?.data
+        if (data != null && data.scheme == "mailto") {
+            mailto = try {
+                MailTo.parse(data).to ?: ""
+            } catch (e: Exception) {
+                data.schemeSpecificPart.substringBefore('?')
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRoot(repo: MailRepository, mailto: String?, onMailtoHandled: () -> Unit) {
+    val accounts = repo.accountsState.collectAsState().value
+    if (accounts == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+
+    val ctx = LocalContext.current
+    val nav = rememberNavController()
+    val start = if (accounts.isEmpty()) "add" else "list"
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(accounts.isEmpty()) {
+        if (accounts.isNotEmpty() && Build.VERSION.SDK_INT >= 33 && !repo.prefs.notifAsked.flow.value) {
+            repo.prefs.notifAsked.set(true)
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    NavHost(navController = nav, startDestination = start) {
+        composable("list") { ListScreen(repo, nav) }
+        composable(
+            "message/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
+        ) { e ->
+            MessageScreen(repo, nav, e.arguments?.getLong("id") ?: -1L)
+        }
+        composable(
+            "compose?mode={mode}&msgId={msgId}&to={to}&acc={acc}",
+            arguments = listOf(
+                navArgument("mode") { type = NavType.StringType; defaultValue = "new" },
+                navArgument("msgId") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("to") { type = NavType.StringType; defaultValue = "" },
+                navArgument("acc") { type = NavType.LongType; defaultValue = -1L }
+            )
+        ) { e ->
+            ComposeScreen(
+                repo,
+                nav,
+                e.arguments?.getString("mode") ?: "new",
+                e.arguments?.getLong("msgId") ?: -1L,
+                e.arguments?.getString("to") ?: "",
+                e.arguments?.getLong("acc") ?: -1L
+            )
+        }
+        composable("add") {
+            AddAccountScreen(
+                repo = repo,
+                canGoBack = nav.previousBackStackEntry != null,
+                onBack = { nav.popBackStack() },
+                onDone = {
+                    if (!nav.popBackStack("list", false)) {
+                        nav.navigate("list") { popUpTo("add") { inclusive = true } }
+                    }
+                }
+            )
+        }
+        composable("settings") { SettingsScreen(repo, nav) }
+    }
+
+    // Alle Konten entfernt: zurück zur Einrichtung
+    LaunchedEffect(accounts.isEmpty()) {
+        if (accounts.isEmpty() && nav.currentDestination?.route != "add") {
+            nav.navigate("add") {
+                popUpTo(0)
+                launchSingleTop = true
+            }
+        }
+    }
+
+    // mailto:-Links öffnen das Verfassen-Fenster
+    LaunchedEffect(mailto, accounts.isEmpty()) {
+        if (mailto != null && accounts.isNotEmpty()) {
+            nav.navigate("compose?mode=new&to=" + Uri.encode(mailto))
+            onMailtoHandled()
+        }
+    }
+}

@@ -1,0 +1,208 @@
+package app.puremail.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "accounts")
+data class Account(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val email: String,
+    val displayName: String,
+    val username: String,
+    val imapHost: String,
+    val imapPort: Int,
+    val imapSecurity: String, // "SSL" oder "STARTTLS"
+    val smtpHost: String,
+    val smtpPort: Int,
+    val smtpSecurity: String, // "SSL" oder "STARTTLS"
+    val appendSent: Boolean,
+    val color: Int
+)
+
+@Entity(tableName = "folders", primaryKeys = ["accountId", "path"])
+data class FolderEntity(
+    val accountId: Long,
+    val path: String,
+    val name: String,
+    val role: String, // INBOX, SENT, DRAFTS, TRASH, SPAM, ARCHIVE, OTHER
+    val sortOrder: Int
+)
+
+@Entity(
+    tableName = "messages",
+    indices = [
+        Index(value = ["accountId", "folder", "uid"], unique = true),
+        Index(value = ["date"])
+    ]
+)
+data class MessageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val accountId: Long,
+    val folder: String,
+    val uid: Long,
+    val subject: String,
+    val fromName: String,
+    val fromAddr: String,
+    val toText: String,
+    val date: Long,
+    val seen: Boolean,
+    val flagged: Boolean,
+    val hasAttachments: Boolean,
+    val bodyText: String? = null,
+    val bodyHtml: String? = null,
+    val attachmentsJson: String? = null,
+    val messageIdHeader: String? = null,
+    val referencesHeader: String? = null
+)
+
+@Entity(tableName = "addresses")
+data class AddressEntity(
+    @PrimaryKey val address: String,
+    val name: String?,
+    val useCount: Int,
+    val lastUsed: Long
+)
+
+@Entity(tableName = "vips")
+data class Vip(@PrimaryKey val address: String)
+
+data class AddressRow(val address: String, val name: String?)
+
+data class UnreadRow(val accountId: Long, val folder: String, val n: Int)
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM accounts ORDER BY id")
+    fun all(): Flow<List<Account>>
+
+    @Query("SELECT * FROM accounts ORDER BY id")
+    suspend fun allNow(): List<Account>
+
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun get(id: Long): Account?
+
+    @Insert
+    suspend fun insert(account: Account): Long
+
+    @Update
+    suspend fun update(account: Account)
+
+    @Query("DELETE FROM accounts WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM folders ORDER BY accountId, sortOrder, name")
+    fun all(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folders WHERE accountId = :accountId")
+    suspend fun forAccountNow(accountId: Long): List<FolderEntity>
+
+    @Query("DELETE FROM folders WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(list: List<FolderEntity>)
+}
+
+@Dao
+interface MessageDao {
+    @Query("SELECT * FROM messages WHERE accountId = :accountId AND folder = :folder ORDER BY date DESC")
+    fun forFolder(accountId: Long, folder: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE folder = 'INBOX' ORDER BY date DESC")
+    fun allInboxes(): Flow<List<MessageEntity>>
+
+    @Query("SELECT accountId AS accountId, folder AS folder, COUNT(*) AS n FROM messages WHERE seen = 0 GROUP BY accountId, folder")
+    fun unreadRows(): Flow<List<UnreadRow>>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun get(id: Long): MessageEntity?
+
+    @Query("SELECT uid FROM messages WHERE accountId = :accountId AND folder = :folder")
+    suspend fun uids(accountId: Long, folder: String): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(list: List<MessageEntity>)
+
+    @Query("UPDATE messages SET seen = :seen WHERE id = :id")
+    suspend fun setSeen(id: Long, seen: Boolean)
+
+    @Query("UPDATE messages SET flagged = :flagged WHERE id = :id")
+    suspend fun setFlagged(id: Long, flagged: Boolean)
+
+    @Query("UPDATE messages SET seen = :seen, flagged = :flagged WHERE accountId = :accountId AND folder = :folder AND uid = :uid")
+    suspend fun updateFlags(accountId: Long, folder: String, uid: Long, seen: Boolean, flagged: Boolean)
+
+    @Query("UPDATE messages SET bodyText = :text, bodyHtml = :html, attachmentsJson = :att, hasAttachments = :has, messageIdHeader = :mid, referencesHeader = :refs WHERE id = :id")
+    suspend fun setBody(id: Long, text: String, html: String?, att: String, has: Boolean, mid: String?, refs: String?)
+
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM messages WHERE accountId = :accountId AND folder = :folder AND uid IN (:uids)")
+    suspend fun deleteUids(accountId: Long, folder: String, uids: List<Long>)
+
+    @Query("DELETE FROM messages WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: Long)
+}
+
+@Dao
+interface AddressDao {
+    @Query("SELECT * FROM addresses WHERE address LIKE '%' || :q || '%' OR name LIKE '%' || :q || '%' ORDER BY useCount DESC, lastUsed DESC LIMIT 20")
+    suspend fun search(q: String): List<AddressEntity>
+
+    @Query("SELECT DISTINCT fromAddr AS address, fromName AS name FROM messages WHERE fromAddr LIKE '%' || :q || '%' OR fromName LIKE '%' || :q || '%' LIMIT 20")
+    suspend fun searchSenders(q: String): List<AddressRow>
+
+    @Query("SELECT * FROM addresses WHERE address = :address")
+    suspend fun get(address: String): AddressEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AddressEntity)
+}
+
+@Dao
+interface VipDao {
+    @Query("SELECT * FROM vips ORDER BY address")
+    fun all(): Flow<List<Vip>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun add(vip: Vip)
+
+    @Query("SELECT COUNT(*) FROM vips WHERE address = :address")
+    suspend fun count(address: String): Int
+
+    @Query("DELETE FROM vips WHERE address = :address")
+    suspend fun remove(address: String)
+}
+
+@Database(
+    entities = [Account::class, FolderEntity::class, MessageEntity::class, AddressEntity::class, Vip::class],
+    version = 1,
+    exportSchema = false
+)
+abstract class AppDb : RoomDatabase() {
+    abstract fun accounts(): AccountDao
+    abstract fun folders(): FolderDao
+    abstract fun messages(): MessageDao
+    abstract fun addresses(): AddressDao
+    abstract fun vips(): VipDao
+
+    companion object {
+        fun build(ctx: Context): AppDb =
+            Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "puremail.db").build()
+    }
+}

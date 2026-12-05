@@ -1,0 +1,319 @@
+package app.puremail.data
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
+import app.puremail.ACCOUNT_COLORS
+import app.puremail.mail.AttachmentInfo
+import app.puremail.mail.AttachmentJson
+import app.puremail.mail.MailClient
+import app.puremail.mail.ServerConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SharingStarted
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.mail.internet.InternetAddress
+
+data class Suggestion(val address: String, val name: String?)
+
+class Draft(
+    val to: String,
+    val cc: String,
+    val bcc: String,
+    val subject: String,
+    val body: String,
+    val inReplyTo: String?,
+    val references: String?,
+    val attachments: List<Uri>
+)
+
+class MailRepository(private val ctx: Context) {
+
+    val db: AppDb = AppDb.build(ctx)
+    val prefs = Prefs(ctx)
+    private val creds by lazy { CredentialStore(ctx) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val io = Dispatchers.IO
+
+    val accountsState: StateFlow<List<Account>?> =
+        db.accounts().all().map<List<Account>, List<Account>?> { it }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+    val allFolders: Flow<List<FolderEntity>> = db.folders().all()
+    val unread: Flow<List<UnreadRow>> = db.messages().unreadRows()
+    val vips: Flow<List<Vip>> = db.vips().all()
+
+    // ------------------------------------------------------------ Konten
+
+    suspend fun addAccount(
+        email: String,
+        displayName: String,
+        password: String,
+        cfg: ServerConfig,
+        username: String?
+    ): Long {
+        val existing = db.accounts().allNow()
+        if (existing.any { it.email.equals(email, ignoreCase = true) }) {
+            throw IllegalStateException("Dieses Konto ist bereits eingerichtet.")
+        }
+        val user = if (!username.isNullOrBlank()) {
+            username
+        } else if (cfg.usernameIsEmail) {
+            email
+        } else {
+            email.substringBefore('@')
+        }
+        val acc = Account(
+            email = email,
+            displayName = displayName.ifBlank { email.substringBefore('@') },
+            username = user,
+            imapHost = cfg.imapHost,
+            imapPort = cfg.imapPort,
+            imapSecurity = cfg.imapSecurity,
+            smtpHost = cfg.smtpHost,
+            smtpPort = cfg.smtpPort,
+            smtpSecurity = cfg.smtpSecurity,
+            appendSent = cfg.appendSent,
+            color = ACCOUNT_COLORS[existing.size % ACCOUNT_COLORS.size]
+        )
+        withContext(io) {
+            MailClient.testImap(acc, password)
+            MailClient.testSmtp(acc, password)
+        }
+        val id = db.accounts().insert(acc)
+        creds.set(id, password)
+        try {
+            refreshFolders(id)
+        } catch (e: Exception) {
+            // Ordnerliste wird beim ersten Abruf erneut versucht
+        }
+        return id
+    }
+
+    suspend fun removeAccount(id: Long) {
+        db.messages().deleteForAccount(id)
+        db.folders().deleteForAccount(id)
+        db.accounts().delete(id)
+        creds.remove(id)
+    }
+
+    suspend fun refreshFolders(accountId: Long) {
+        val a = db.accounts().get(accountId) ?: return
+        val list = withContext(io) { MailClient.listFolders(a, creds.get(a.id)) }
+        db.withTransaction {
+            db.folders().deleteForAccount(accountId)
+            db.folders().insertAll(list)
+        }
+    }
+
+    // ------------------------------------------------------------ Synchronisation
+
+    /** Liefert die neu hinzugekommenen ungelesenen Nachrichten (leer beim allerersten Abruf eines Ordners). */
+    suspend fun syncFolder(accountId: Long, path: String, window: Int): List<MessageEntity> {
+        val a = db.accounts().get(accountId) ?: return emptyList()
+        val pw = creds.get(a.id)
+        val known = db.messages().uids(a.id, path).toSet()
+        val r = withContext(io) { MailClient.fetchWindow(a, pw, path, window, known) }
+        db.withTransaction {
+            db.messages().insertAll(r.fresh)
+            for ((uid, st) in r.state) {
+                if (known.contains(uid)) {
+                    db.messages().updateFlags(a.id, path, uid, st.first, st.second)
+                }
+            }
+            val removed = known.filter { it >= r.minUid && !r.state.containsKey(it) }
+            for (chunk in removed.chunked(500)) {
+                db.messages().deleteUids(a.id, path, chunk)
+            }
+        }
+        return if (known.isEmpty()) emptyList() else r.fresh.filter { !it.seen }
+    }
+
+    // ------------------------------------------------------------ Lesen
+
+    suspend fun loadBody(id: Long): MessageEntity? {
+        val m = db.messages().get(id) ?: return null
+        if (m.bodyText != null) return m
+        val a = db.accounts().get(m.accountId) ?: return m
+        val pw = creds.get(a.id)
+        val r = withContext(io) { MailClient.fetchBody(a, pw, m.folder, m.uid) }
+        db.messages().setBody(
+            id,
+            r.text,
+            r.html,
+            AttachmentJson.encode(r.attachments),
+            r.attachments.isNotEmpty(),
+            r.messageId,
+            r.references
+        )
+        return db.messages().get(id)
+    }
+
+    fun setSeen(m: MessageEntity, seen: Boolean) {
+        scope.launch {
+            db.messages().setSeen(m.id, seen)
+            serverFlags(m, seen, null)
+        }
+    }
+
+    fun toggleFlag(m: MessageEntity) {
+        scope.launch {
+            db.messages().setFlagged(m.id, !m.flagged)
+            serverFlags(m, null, !m.flagged)
+        }
+    }
+
+    private suspend fun serverFlags(m: MessageEntity, seen: Boolean?, flagged: Boolean?) {
+        try {
+            val a = db.accounts().get(m.accountId) ?: return
+            MailClient.setFlags(a, creds.get(a.id), m.folder, m.uid, seen, flagged)
+        } catch (e: Exception) {
+            // wird beim nächsten Abruf mit dem Server abgeglichen
+        }
+    }
+
+    fun delete(m: MessageEntity) {
+        scope.launch {
+            db.messages().delete(m.id)
+            try {
+                val a = db.accounts().get(m.accountId) ?: return@launch
+                val trash = db.folders().forAccountNow(a.id).firstOrNull { it.role == "TRASH" }?.path
+                MailClient.delete(a, creds.get(a.id), m.folder, m.uid, trash)
+            } catch (e: Exception) {
+                // Nachricht erscheint beim nächsten Abruf wieder, falls der Server das Löschen abgelehnt hat
+            }
+        }
+    }
+
+    /** Absender in die eigene Liste wichtiger Absender aufnehmen bzw. daraus entfernen. */
+    suspend fun toggleVip(address: String) {
+        val key = address.lowercase()
+        if (db.vips().count(key) > 0) db.vips().remove(key) else db.vips().add(Vip(key))
+    }
+
+    // ------------------------------------------------------------ Anhänge
+
+    suspend fun attachmentFile(m: MessageEntity, att: AttachmentInfo): File = withContext(io) {
+        val dir = File(ctx.cacheDir, "attachments")
+        dir.mkdirs()
+        val safe = att.name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
+        val f = File(dir, m.id.toString() + "_" + att.path.replace('/', '-') + "_" + safe)
+        if (!f.exists() || f.length() == 0L) {
+            val a = db.accounts().get(m.accountId) ?: throw IllegalStateException("Konto nicht gefunden")
+            MailClient.downloadAttachment(a, creds.get(a.id), m.folder, m.uid, att.path, f)
+        }
+        f
+    }
+
+    // ------------------------------------------------------------ Senden
+
+    suspend fun send(accountId: Long, d: Draft) {
+        withContext(io) {
+            val a = db.accounts().get(accountId) ?: throw IllegalStateException("Konto nicht gefunden")
+            val pw = creds.get(a.id)
+            val atts = d.attachments.map { readAttachment(it) }
+            val refs = listOfNotNull(d.references, d.inReplyTo).joinToString(" ").ifBlank { null }
+            val mail = MailClient.OutgoingMail(d.to, d.cc, d.bcc, d.subject, d.body, d.inReplyTo, refs, atts)
+            val msg = MailClient.send(a, pw, mail)
+            recordAddresses(listOf(d.to, d.cc, d.bcc))
+            if (a.appendSent) {
+                val sent = db.folders().forAccountNow(a.id).firstOrNull { it.role == "SENT" }
+                if (sent != null) {
+                    try {
+                        MailClient.appendToSent(a, pw, sent.path, msg)
+                    } catch (e: Exception) {
+                        // Versand war erfolgreich; Kopie im Ordner "Gesendet" ist nicht kritisch
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readAttachment(uri: Uri): MailClient.OutAttachment {
+        var name = "Anhang"
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (i >= 0) name = c.getString(i) ?: name
+            }
+        }
+        val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
+        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Anhang nicht lesbar: $name")
+        return MailClient.OutAttachment(name, mime, bytes)
+    }
+
+    private suspend fun recordAddresses(fields: List<String>) {
+        val now = System.currentTimeMillis()
+        for (f in fields) {
+            if (f.isBlank()) continue
+            val parsed = try {
+                InternetAddress.parse(f.replace(';', ','), false)
+            } catch (e: Exception) {
+                continue
+            }
+            for (ia in parsed) {
+                val addr = ia.address?.lowercase() ?: continue
+                val old = db.addresses().get(addr)
+                db.addresses().upsert(
+                    AddressEntity(addr, ia.personal ?: old?.name, (old?.useCount ?: 0) + 1, now)
+                )
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Adressvorschläge
+
+    /** Bereits verwendete Adressen, Absender empfangener Mails und (mit Berechtigung) Handy-Kontakte. */
+    suspend fun suggest(query: String): List<Suggestion> = withContext(io) {
+        val q = query.trim()
+        val out = LinkedHashMap<String, Suggestion>()
+        for (e in db.addresses().search(q)) out.putIfAbsent(e.address.lowercase(), Suggestion(e.address, e.name))
+        for (c in contactSuggestions(q)) out.putIfAbsent(c.address.lowercase(), c)
+        for (s in db.addresses().searchSenders(q)) {
+            if (s.address.isNotBlank()) out.putIfAbsent(s.address.lowercase(), Suggestion(s.address, s.name))
+        }
+        out.values.take(8)
+    }
+
+    fun hasContactsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    private fun contactSuggestions(q: String): List<Suggestion> {
+        if (!hasContactsPermission()) return emptyList()
+        val out = ArrayList<Suggestion>()
+        val like = "%$q%"
+        try {
+            ctx.contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Email.ADDRESS,
+                    ContactsContract.Contacts.DISPLAY_NAME
+                ),
+                ContactsContract.CommonDataKinds.Email.ADDRESS + " LIKE ? OR " +
+                    ContactsContract.Contacts.DISPLAY_NAME + " LIKE ?",
+                arrayOf(like, like),
+                ContactsContract.Contacts.DISPLAY_NAME + " ASC"
+            )?.use { c ->
+                while (c.moveToNext() && out.size < 20) {
+                    val addr = c.getString(0) ?: continue
+                    out.add(Suggestion(addr, c.getString(1)))
+                }
+            }
+        } catch (e: Exception) {
+            // Kontakte nicht lesbar: nur Verlaufsadressen anbieten
+        }
+        return out
+    }
+}
