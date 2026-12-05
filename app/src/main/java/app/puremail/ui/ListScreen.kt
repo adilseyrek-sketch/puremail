@@ -3,6 +3,10 @@
 package app.puremail.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -134,6 +138,8 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     val error = vm.error.collectAsState().value
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    var confirmExit by remember { mutableStateOf(false) }
+    val activity = LocalContext.current as? android.app.Activity
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var searching by remember { mutableStateOf(false) }
@@ -175,16 +181,40 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     fun unreadCount(accountId: Long?, folder: String): Int =
         unreadRows.filter { (accountId == null || it.accountId == accountId) && it.folder == folder }.sumOf { it.n }
 
+    // Zurück-Taste: Menü schließen, Suche schließen, sonst vor dem Beenden nachfragen
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = !drawer.isOpen && searching) {
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = !drawer.isOpen && !searching) { confirmExit = true }
+    if (confirmExit) {
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            icon = { LogoBadge(40.dp) },
+            title = { Text("PUREMAIL verlassen?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmExit = false
+                    activity?.finish()
+                }) { Text("Verlassen") }
+            },
+            dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Bleiben") } }
+        )
+    }
+
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "PUREMAIL",
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp)
+                    BrandHeader(
+                        when (accounts.size) {
+                            1 -> accounts.first().email
+                            else -> accounts.size.toString() + " Konten"
+                        }
                     )
+                    Spacer(Modifier.height(8.dp))
                     if (unified) {
                         NavigationDrawerItem(
                             label = { Text("Alle Posteingänge") },
@@ -310,10 +340,10 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (rows.isEmpty()) {
                         item {
-                            Text(
-                                if (refreshing) "Wird geladen …" else "Keine Nachrichten",
-                                modifier = Modifier.padding(24.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            EmptyState(
+                                if (refreshing) "Wird geladen …"
+                                else if (query.isNotBlank()) "Keine Treffer"
+                                else "Keine Nachrichten"
                             )
                         }
                     }
@@ -395,13 +425,12 @@ private fun MessageRow(
                 .padding(start = if (item.indent) 40.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.Top
         ) {
-            Box(
-                Modifier
-                    .padding(top = 6.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(if (m.seen) Color.Transparent else MaterialTheme.colorScheme.primary)
-            )
+            if (showTo) {
+                val first = m.toText.split(',').firstOrNull()?.trim() ?: ""
+                SenderAvatar("", first, if (item.indent) 32.dp else 40.dp)
+            } else {
+                SenderAvatar(m.fromName, m.fromAddr, if (item.indent) 32.dp else 40.dp)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -412,10 +441,17 @@ private fun MessageRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (!m.seen) {
+                        Box(
+                            Modifier.padding(end = 6.dp).size(8.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                     Text(
                         formatDate(m.date),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = if (m.seen) FontWeight.Normal else FontWeight.Bold,
+                        color = if (m.seen) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -183,6 +183,10 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) { LogoBadge(96.dp) }
             Text(
                 "E-Mail-Adresse und Kennwort genügen. Die Servereinstellungen werden automatisch ermittelt (nur IMAP).",
                 style = MaterialTheme.typography.bodyMedium

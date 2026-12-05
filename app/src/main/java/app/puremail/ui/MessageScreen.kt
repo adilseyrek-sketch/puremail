@@ -28,6 +28,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -214,16 +215,36 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                 Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
             }
             if (m != null) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(m.subject.ifBlank { "(kein Betreff)" }, style = MaterialTheme.typography.titleMedium)
-                    val who = if (m.fromName.isNotBlank()) m.fromName + " <" + m.fromAddr + ">" else m.fromAddr
-                    Text(who, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "An: " + m.toText + " · " + fullDate(m.date),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Text(
+                    m.subject.ifBlank { "(kein Betreff)" },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+                )
+                Row(
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    SenderAvatar(m.fromName, m.fromAddr, 44.dp)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(
+                            m.fromName.ifBlank { m.fromAddr },
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        if (m.fromName.isNotBlank()) {
+                            Text(
+                                m.fromAddr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            "An: " + m.toText + " · " + fullDate(m.date),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 val atts = AttachmentJson.decode(m.attachmentsJson)
                 if (atts.isNotEmpty()) {
                     Column(Modifier.padding(horizontal = 12.dp)) {
