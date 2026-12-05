@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -139,6 +141,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var confirmExit by remember { mutableStateOf(false) }
+    val drawerOpen = remember { mutableStateListOf<String>() }
     val activity = LocalContext.current as? android.app.Activity
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -177,6 +180,10 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         sel.accountId == null -> "Alle Posteingänge"
         else -> folders.firstOrNull { it.accountId == sel.accountId && it.path == sel.folder }?.name ?: "Posteingang"
     }
+    // Bei mehreren Konten steht unter dem Ordnernamen, zu welchem Konto er gehört
+    val titleAccount = if (accounts.size > 1 && sel != null && sel.accountId != null) {
+        accounts.firstOrNull { it.id == sel.accountId }?.email
+    } else null
 
     fun unreadCount(accountId: Long?, folder: String): Int =
         unreadRows.filter { (accountId == null || it.accountId == accountId) && it.folder == folder }.sumOf { it.n }
@@ -215,53 +222,93 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         }
                     )
                     Spacer(Modifier.height(8.dp))
-                    if (unified) {
-                        NavigationDrawerItem(
-                            label = { Text("Alle Posteingänge") },
+                    val pick: (Long?, String) -> Unit = { acc, path ->
+                        vm.select(Sel(acc, path))
+                        scope.launch { drawer.close() }
+                    }
+                    val multi = accounts.size > 1
+
+                    // 1) Posteingänge aller Konten ganz oben
+                    DrawerSection("Posteingänge")
+                    if (unified && multi) {
+                        DrawerFolder(
+                            title = "Alle Posteingänge",
+                            subtitle = null,
+                            color = null,
                             selected = sel != null && sel.accountId == null,
-                            badge = {
-                                val n = unreadCount(null, "INBOX")
-                                if (n > 0) Text(n.toString())
-                            },
-                            onClick = {
-                                vm.select(Sel(null, "INBOX"))
-                                scope.launch { drawer.close() }
-                            }
+                            unread = unreadCount(null, "INBOX"),
+                            onClick = { pick(null, "INBOX") }
                         )
                     }
                     for (a in accounts) {
-                        Row(
-                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        DrawerFolder(
+                            title = "Posteingang",
+                            subtitle = if (multi) a.email else null,
+                            color = if (multi) Color(a.color) else null,
+                            selected = sel != null && sel.accountId == a.id && sel.folder == "INBOX",
+                            unread = unreadCount(a.id, "INBOX"),
+                            onClick = { pick(a.id, "INBOX") }
+                        )
+                    }
+
+                    // 2) Gleichartige Ordner aller Konten gebündelt: Gesendet, Entwürfe, Spam, Papierkorb, Archiv
+                    val roleTitles = listOf(
+                        "SENT" to "Gesendet",
+                        "DRAFTS" to "Entwürfe",
+                        "SPAM" to "Spam",
+                        "TRASH" to "Papierkorb",
+                        "ARCHIVE" to "Archiv"
+                    )
+                    for ((role, title) in roleTitles) {
+                        val list = accounts.flatMap { a ->
+                            folders.filter { it.accountId == a.id && it.role == role }.map { a to it }
+                        }
+                        if (list.isEmpty()) continue
+                        val key = "role:$role"
+                        val open = drawerOpen.contains(key) || list.any { (a, f) -> sel != null && sel.accountId == a.id && sel.folder == f.path }
+                        DrawerSection(title, expandable = true, expanded = open, count = list.size) {
+                            if (drawerOpen.contains(key)) drawerOpen.remove(key) else drawerOpen.add(key)
+                        }
+                        if (open) {
+                            for ((a, f) in list) {
+                                val sameRole = list.count { it.first.id == a.id } > 1
+                                DrawerFolder(
+                                    title = if (sameRole) f.path else title,
+                                    subtitle = if (multi) a.email else null,
+                                    color = if (multi) Color(a.color) else null,
+                                    selected = sel != null && sel.accountId == a.id && sel.folder == f.path,
+                                    unread = unreadCount(a.id, f.path),
+                                    onClick = { pick(a.id, f.path) }
+                                )
+                            }
+                        }
+                    }
+
+                    // 3) Alle übrigen Ordner je Konto, standardmäßig zugeklappt
+                    for (a in accounts) {
+                        val others = folders.filter { it.accountId == a.id && it.role == "OTHER" }
+                        if (others.isEmpty()) continue
+                        val key = "acc:" + a.id
+                        val open = drawerOpen.contains(key) || others.any { sel != null && sel.accountId == a.id && sel.folder == it.path }
+                        DrawerSection(
+                            if (multi) "Weitere Ordner · " + a.email else "Weitere Ordner",
+                            expandable = true,
+                            expanded = open,
+                            count = others.size
                         ) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(a.color)))
-                            Spacer(Modifier.width(8.dp))
-                            Text(a.email, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (drawerOpen.contains(key)) drawerOpen.remove(key) else drawerOpen.add(key)
                         }
-                        val own = folders.filter { it.accountId == a.id }
-                        if (own.isEmpty()) {
-                            NavigationDrawerItem(
-                                label = { Text("Posteingang") },
-                                selected = sel != null && sel.accountId == a.id && sel.folder == "INBOX",
-                                onClick = {
-                                    vm.select(Sel(a.id, "INBOX"))
-                                    scope.launch { drawer.close() }
-                                }
-                            )
-                        }
-                        for (f in own) {
-                            NavigationDrawerItem(
-                                label = { Text(f.name) },
-                                selected = sel != null && sel.accountId == a.id && sel.folder == f.path,
-                                badge = {
-                                    val n = unreadCount(a.id, f.path)
-                                    if (n > 0) Text(n.toString())
-                                },
-                                onClick = {
-                                    vm.select(Sel(a.id, f.path))
-                                    scope.launch { drawer.close() }
-                                }
-                            )
+                        if (open) {
+                            for (f in others) {
+                                DrawerFolder(
+                                    title = f.path.removePrefix("[Gmail]/").removePrefix("[Google Mail]/"),
+                                    subtitle = null,
+                                    color = null,
+                                    selected = sel != null && sel.accountId == a.id && sel.folder == f.path,
+                                    unread = unreadCount(a.id, f.path),
+                                    onClick = { pick(a.id, f.path) }
+                                )
+                            }
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -299,7 +346,18 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column {
+                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (titleAccount != null) {
+                                    Text(
+                                        titleAccount,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     },
                     navigationIcon = {
@@ -516,4 +574,79 @@ private fun MessageRow(
             })
         }
     }
+}
+
+@Composable
+private fun DrawerSection(
+    title: String,
+    expandable: Boolean = false,
+    expanded: Boolean = false,
+    count: Int = 0,
+    onToggle: () -> Unit = {}
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (expandable) Modifier.clickable { onToggle() } else Modifier)
+            .padding(start = 28.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (expandable) {
+            if (count > 0) {
+                Text(
+                    count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Zuklappen" else "Aufklappen",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerFolder(
+    title: String,
+    subtitle: String?,
+    color: Color?,
+    selected: Boolean,
+    unread: Int,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        label = {
+            Column {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        icon = if (color != null) {
+            { Box(Modifier.size(10.dp).clip(CircleShape).background(color)) }
+        } else null,
+        badge = { if (unread > 0) Text(unread.toString()) },
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = 12.dp)
+    )
 }
