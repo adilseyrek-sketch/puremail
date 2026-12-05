@@ -169,6 +169,7 @@ class MailRepository(private val ctx: Context) {
     }
 
     suspend fun removeAccount(id: Long) {
+        withContext(io) { MailClient.disconnect(id) }
         db.messages().deleteForAccount(id)
         db.folders().deleteForAccount(id)
         db.accounts().delete(id)
@@ -208,6 +209,27 @@ class MailRepository(private val ctx: Context) {
     }
 
     // ------------------------------------------------------------ Lesen
+
+    private val prefetching = HashSet<String>()
+
+    /** Lädt die Texte der neuesten Nachrichten eines Ordners vorab, damit sie sofort aufgehen. */
+    fun prefetchBodies(accountId: Long, path: String, limit: Int = 20) {
+        val key = "$accountId|$path"
+        synchronized(prefetching) { if (!prefetching.add(key)) return }
+        scope.launch {
+            try {
+                for (id in db.messages().withoutBody(accountId, path, limit)) {
+                    try {
+                        loadBody(id)
+                    } catch (e: Exception) {
+                        // einzelne Nachricht überspringen; wird beim Öffnen erneut versucht
+                    }
+                }
+            } finally {
+                synchronized(prefetching) { prefetching.remove(key) }
+            }
+        }
+    }
 
     suspend fun loadBody(id: Long): MessageEntity? {
         val m = db.messages().get(id) ?: return null

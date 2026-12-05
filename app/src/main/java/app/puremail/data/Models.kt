@@ -136,6 +136,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun get(id: Long): MessageEntity?
 
+    @Query("SELECT id FROM messages WHERE accountId = :accountId AND folder = :folder AND bodyText IS NULL ORDER BY date DESC LIMIT :limit")
+    suspend fun withoutBody(accountId: Long, folder: String, limit: Int): List<Long>
+
     @Query("SELECT uid FROM messages WHERE accountId = :accountId AND folder = :folder")
     suspend fun uids(accountId: Long, folder: String): List<Long>
 
@@ -196,7 +199,7 @@ interface VipDao {
 
 @Database(
     entities = [Account::class, FolderEntity::class, MessageEntity::class, AddressEntity::class, Vip::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -213,9 +216,16 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        // 0.3: Anhang-Erkennung geändert -> zwischengespeicherte Nachrichten neu laden
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DELETE FROM messages")
+            }
+        }
+
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "puremail.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

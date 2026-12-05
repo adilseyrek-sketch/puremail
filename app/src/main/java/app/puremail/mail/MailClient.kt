@@ -25,6 +25,7 @@ import javax.mail.internet.InternetAddress
 import javax.mail.internet.MimeBodyPart
 import javax.mail.internet.MimeMessage
 import javax.mail.internet.MimeMultipart
+import javax.mail.internet.MimePart
 import javax.mail.internet.MimeUtility
 import javax.mail.util.ByteArrayDataSource
 
@@ -96,15 +97,71 @@ object MailClient {
         return store
     }
 
+    /**
+     * Eine offene IMAP-Verbindung pro Konto wird wiederverwendet. Verbindungsaufbau, TLS und Anmeldung
+     * kosten je nach Server 1–3 Sekunden; ohne Wiederverwendung fiel das bei jedem Öffnen einer Mail an.
+     * Zugriffe auf dasselbe Konto laufen nacheinander (eine Sperre pro Konto).
+     */
+    private class Cached(val store: Store, var lastUsed: Long)
+
+    private val stores = HashMap<Long, Cached>()
+    private val locks = HashMap<Long, Any>()
+
+    private fun lockFor(id: Long): Any = synchronized(locks) { locks.getOrPut(id) { Any() } }
+
+    private fun cachedStore(a: Account, pw: String): Store {
+        val c = stores[a.id]
+        if (c != null) {
+            // Nach längerer Pause prüft isConnected() die Verbindung mit NOOP
+            val alive = c.store.isConnectedSafe() // IMAPStore prüft hier per NOOP
+            if (alive) {
+                c.lastUsed = System.currentTimeMillis()
+                return c.store
+            }
+            try { c.store.close() } catch (e: Exception) { }
+            stores.remove(a.id)
+        }
+        val s = openStore(a, pw)
+        stores[a.id] = Cached(s, System.currentTimeMillis())
+        return s
+    }
+
+    private fun drop(id: Long) {
+        val c = stores.remove(id) ?: return
+        try { c.store.close() } catch (e: Exception) { }
+    }
+
+    /** Verbindung eines Kontos schließen (z. B. beim Entfernen des Kontos). */
+    fun disconnect(accountId: Long) {
+        synchronized(lockFor(accountId)) { drop(accountId) }
+    }
+
     private inline fun <T> withStore(a: Account, pw: String, block: (Store) -> T): T {
+        synchronized(lockFor(a.id)) {
+            val store = cachedStore(a, pw)
+            try {
+                return block(store)
+            } catch (e: Exception) {
+                // Bei Verbindungsfehlern die Verbindung verwerfen; der nächste Zugriff baut neu auf
+                if (e is javax.mail.StoreClosedException || e is javax.mail.FolderClosedException ||
+                    e.cause is java.io.IOException || !store.isConnectedSafe()
+                ) {
+                    drop(a.id)
+                }
+                throw e
+            }
+        }
+    }
+
+    private fun Store.isConnectedSafe(): Boolean = try { isConnected } catch (e: Exception) { false }
+
+    /** Für Verbindungstests: eigene Verbindung, die danach geschlossen wird. */
+    private inline fun <T> withFreshStore(a: Account, pw: String, block: (Store) -> T): T {
         val store = openStore(a, pw)
         try {
             return block(store)
         } finally {
-            try {
-                store.close()
-            } catch (e: Exception) {
-            }
+            try { store.close() } catch (e: Exception) { }
         }
     }
 
@@ -124,7 +181,7 @@ object MailClient {
     }
 
     fun testImap(a: Account, pw: String) {
-        withStore(a, pw) { store -> store.isConnected }
+        withFreshStore(a, pw) { store -> store.isConnected }
     }
 
     fun testSmtp(a: Account, pw: String) {
@@ -250,7 +307,8 @@ object MailClient {
         val to = (try { m.getRecipients(Message.RecipientType.TO) } catch (e: Exception) { null })
             ?.joinToString(", ") { (it as? InternetAddress)?.address ?: it.toString() } ?: ""
         val date = (m.sentDate ?: m.receivedDate)?.time ?: 0L
-        val multipartMixed = try { m.isMimeType("multipart/mixed") } catch (e: Exception) { false }
+        // Aus der BODYSTRUCTURE (bereits mit CONTENT_INFO geladen), ohne Inhalte herunterzuladen
+        val multipartMixed = try { containsAttachment(m) } catch (e: Exception) { false }
         return MessageEntity(
             accountId = a.id,
             folder = path,
@@ -287,6 +345,56 @@ object MailClient {
         }
     }
 
+    private enum class Kind { TEXT, HTML, ATTACHMENT, INLINE_IMAGE, SKIP }
+
+    private fun fileNameOf(part: Part): String? = try {
+        part.fileName?.let { MimeUtility.decodeText(it) }?.ifBlank { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun mimeOf(part: Part): String = try {
+        ContentType(part.contentType).baseType.lowercase()
+    } catch (e: Exception) {
+        "application/octet-stream"
+    }
+
+    private fun contentIdOf(part: Part): String? = try {
+        (part as? MimePart)?.contentID
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * Einordnung eines einzelnen (nicht mehrteiligen) Teils.
+     * Anhang ist: ausdrücklich als Anhang markiert, mit Dateinamen, oder ein Nicht-Text-Teil
+     * (z. B. PDF ohne Namen). Ausgenommen sind eingebettete Bilder des HTML-Textes (Content-ID, nicht als Anhang markiert).
+     */
+    private fun classify(part: Part): Kind {
+        val disp = try { part.disposition?.lowercase() } catch (e: Exception) { null }
+        val name = fileNameOf(part)
+        val mime = mimeOf(part)
+        val isAttachDisp = disp == "attachment"
+        if (!isAttachDisp && name == null && (mime == "text/plain" || mime == "text/html")) {
+            return if (mime == "text/html") Kind.HTML else Kind.TEXT
+        }
+        if (!isAttachDisp && mime.startsWith("image/") && contentIdOf(part) != null) return Kind.INLINE_IMAGE
+        if (isAttachDisp || name != null) return Kind.ATTACHMENT
+        if (mime == "message/rfc822" || mime.startsWith("application/") || mime.startsWith("image/") ||
+            mime.startsWith("audio/") || mime.startsWith("video/")
+        ) return Kind.ATTACHMENT
+        return Kind.SKIP
+    }
+
+    private fun containsAttachment(part: Part): Boolean {
+        if (part.isMimeType("multipart/*")) {
+            val mp = part.content as Multipart
+            for (i in 0 until mp.count) if (containsAttachment(mp.getBodyPart(i))) return true
+            return false
+        }
+        return classify(part) == Kind.ATTACHMENT
+    }
+
     private fun walk(
         part: Part,
         path: String,
@@ -301,18 +409,19 @@ object MailClient {
             }
             return
         }
-        val disp = try { part.disposition } catch (e: Exception) { null }
-        val fileName = try { part.fileName?.let { MimeUtility.decodeText(it) } } catch (e: Exception) { null }
-        val attachmentDisp = "attachment".equals(disp, ignoreCase = true)
-        val isPlain = part.isMimeType("text/plain")
-        val isHtml = part.isMimeType("text/html")
-        if ((isPlain || isHtml) && !attachmentDisp && fileName == null) {
-            val t = readText(part)
-            if (isHtml) htmls.add(t) else texts.add(t)
-        } else if (fileName != null || attachmentDisp) {
-            val mime = try { ContentType(part.contentType).baseType.lowercase() } catch (e: Exception) { "application/octet-stream" }
-            val size = try { part.size.toLong() } catch (e: Exception) { -1L }
-            atts.add(AttachmentInfo(fileName ?: "Anhang", size, path, mime))
+        when (classify(part)) {
+            Kind.TEXT -> texts.add(readText(part))
+            Kind.HTML -> htmls.add(readText(part))
+            Kind.ATTACHMENT -> {
+                val mime = mimeOf(part)
+                val ext = when {
+                    mime == "message/rfc822" -> "eml"
+                    else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+                }
+                val size = try { part.size.toLong() } catch (e: Exception) { -1L }
+                atts.add(AttachmentInfo(fileNameOf(part) ?: "Anhang.$ext", size, path, mime))
+            }
+            Kind.INLINE_IMAGE, Kind.SKIP -> {}
         }
     }
 

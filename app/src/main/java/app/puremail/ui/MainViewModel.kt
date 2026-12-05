@@ -112,6 +112,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     repo.syncFolder(t.first, t.second, windows[key(t.first, t.second)] ?: 100)
+                    repo.prefetchBodies(t.first, t.second)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
