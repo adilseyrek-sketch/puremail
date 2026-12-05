@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,8 +27,24 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Upload APK
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk PUREMAIL.apk
+
+      - name: Upload APK (Artifact)
         uses: actions/upload-artifact@v4
         with:
           name: PUREMAIL-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: PUREMAIL.apk
+
+      # Feste Download-Adresse:
+      # https://github.com/<owner>/<repo>/releases/latest/download/PUREMAIL.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" PUREMAIL.apk \
+            --title "PUREMAIL ${VERSION} (Build ${GITHUB_RUN_NUMBER})" \
+            --notes "Automatisch gebaut aus ${GITHUB_SHA::7}." \
+            --latest
