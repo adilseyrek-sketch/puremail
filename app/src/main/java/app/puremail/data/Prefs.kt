@@ -43,6 +43,12 @@ class Prefs(ctx: Context) {
     val vipFirst = BoolPref(sp, "vip_first", false)
     val autoTranslate = BoolPref(sp, "auto_translate", false)
     val translateTarget = StrPref(sp, "translate_target", "de")
+    /** Sprachen (BCP-47, kommagetrennt), aus denen nicht automatisch übersetzt wird. */
+    val translateExclude = StrPref(sp, "translate_exclude", "")
+    /** Design: "system", "light" oder "dark" */
+    val themeMode = StrPref(sp, "theme_mode", "system")
+    /** HTML-Mails im dunklen Design ebenfalls dunkel darstellen */
+    val darkMail = BoolPref(sp, "dark_mail", true)
     val loadImages = BoolPref(sp, "load_images", false)
     val syncMinutes = IntPref(sp, "sync_minutes", 30)
     val notifications = BoolPref(sp, "notifications", true)

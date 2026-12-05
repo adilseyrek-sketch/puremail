@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +72,7 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
     var error by remember { mutableStateOf<String?>(null) }
     var imagesNow by remember { mutableStateOf(false) }
     var translated by remember { mutableStateOf<String?>(null) }
+    var translatedHtml by remember { mutableStateOf<String?>(null) }
     var trInfo by remember { mutableStateOf<String?>(null) }
     var trBusy by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
@@ -79,6 +81,9 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
     val loadImagesPref = repo.prefs.loadImages.flow.collectAsState().value
     val autoTranslate = repo.prefs.autoTranslate.flow.collectAsState().value
     val target = repo.prefs.translateTarget.flow.collectAsState().value
+    val excluded = repo.prefs.translateExclude.flow.collectAsState().value
+    val darkMail = repo.prefs.darkMail.flow.collectAsState().value
+    val appDark = isAppDark(repo)
     val vips = repo.vips.collectAsState(initial = emptyList()).value
 
     LaunchedEffect(id) {
@@ -102,16 +107,28 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
     }
 
     fun translate(manual: Boolean) {
+        val mm = msg ?: return
         scope.launch {
             trBusy = true
             try {
                 val lang = TranslationService.detect(plain)
+                val excludedSet = excluded.split(',').filter { it.isNotBlank() }.toSet()
                 if (lang == null) {
                     if (manual) trInfo = "Sprache nicht erkannt."
                 } else if (lang == target) {
                     if (manual) trInfo = "Die Nachricht ist bereits auf " + langName(target) + "."
+                } else if (!manual && excludedSet.contains(lang)) {
+                    // Sprache ist in den Einstellungen von der automatischen Übersetzung ausgenommen
                 } else {
-                    translated = TranslationService.translate(plain, lang, target)
+                    val html = mm.bodyHtml
+                    if (!html.isNullOrBlank()) {
+                        // HTML-Mail: nur die Textstellen übersetzen, Layout und Bilder bleiben erhalten
+                        translatedHtml = TranslationService.translateHtml(html, lang, target)
+                        translated = null
+                    } else {
+                        translated = TranslationService.translate(plain, lang, target)
+                        translatedHtml = null
+                    }
                     trInfo = "Übersetzt aus " + langName(lang) + " nach " + langName(target)
                     showOriginal = false
                 }
@@ -126,7 +143,7 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
     }
 
     LaunchedEffect(m?.id, autoTranslate) {
-        if (autoTranslate && m != null && plain.isNotBlank() && translated == null) translate(false)
+        if (autoTranslate && m != null && plain.isNotBlank() && translated == null && translatedHtml == null) translate(false)
     }
 
     Scaffold(
@@ -231,20 +248,27 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                     }
                 }
                 val info = trInfo
+                val hasTranslation = translated != null || translatedHtml != null
                 if (info != null) {
+                    Text(
+                        info,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+                if (hasTranslation) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(info, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-                        if (translated != null) {
-                            TextButton(onClick = { showOriginal = !showOriginal }) {
-                                Text(if (showOriginal) "Übersetzung" else "Original")
-                            }
-                        }
+                        FilterChip(selected = !showOriginal, onClick = { showOriginal = false }, label = { Text("Übersetzung") })
+                        FilterChip(selected = showOriginal, onClick = { showOriginal = true }, label = { Text("Original") })
                     }
                 }
                 val html = m.bodyHtml
                 val tr = translated
+                val trHtml = translatedHtml
+                val showTr = hasTranslation && !showOriginal
                 val remoteOk = loadImagesPref || imagesNow
-                if (html != null && !remoteOk && html.contains("<img", ignoreCase = true) && (tr == null || showOriginal)) {
+                val darken = appDark && darkMail
+                if (html != null && !remoteOk && html.contains("<img", ignoreCase = true)) {
                     Row(Modifier.padding(horizontal = 16.dp)) {
                         Text(
                             "Externe Inhalte sind blockiert.",
@@ -254,12 +278,14 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                         TextButton(onClick = { imagesNow = true }) { Text("Bilder laden") }
                     }
                 }
-                if (tr != null && !showOriginal) {
+                if (showTr && trHtml != null) {
+                    HtmlView(trHtml, remoteOk, darken, Modifier.weight(1f).fillMaxWidth())
+                } else if (showTr && tr != null) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         SelectionContainer { Text(tr) }
                     }
                 } else if (!html.isNullOrBlank()) {
-                    HtmlView(html, remoteOk, Modifier.weight(1f).fillMaxWidth())
+                    HtmlView(html, remoteOk, darken, Modifier.weight(1f).fillMaxWidth())
                 } else {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         SelectionContainer { Text(plain.ifBlank { "(kein Text)" }) }
@@ -294,7 +320,7 @@ private fun openFile(ctx: android.content.Context, f: java.io.File, att: Attachm
 }
 
 @Composable
-private fun HtmlView(html: String, allowRemote: Boolean, modifier: Modifier) {
+private fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifier: Modifier) {
     AndroidView(
         modifier = modifier,
         factory = { c ->
@@ -324,12 +350,26 @@ private fun HtmlView(html: String, allowRemote: Boolean, modifier: Modifier) {
         update = { wv ->
             wv.settings.blockNetworkLoads = !allowRemote
             wv.settings.blockNetworkImage = !allowRemote
-            val stamp = html.hashCode().toString() + "|" + allowRemote
+            val stamp = html.hashCode().toString() + "|" + allowRemote + "|" + darken
             if (wv.tag != stamp) {
                 wv.tag = stamp
-                wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                wv.setBackgroundColor(if (darken) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                wv.loadDataWithBaseURL(null, if (darken) darkenHtml(html) else html, "text/html", "utf-8", null)
             }
         },
         onRelease = { it.destroy() }
     )
+}
+
+/**
+ * Dunkle Darstellung von HTML-Mails: Farben werden invertiert und der Farbton zurückgedreht,
+ * Bilder werden doppelt invertiert und behalten damit ihre Originalfarben.
+ */
+private const val DARK_CSS =
+    "<style>html{background:#fff!important;filter:invert(1) hue-rotate(180deg)!important}" +
+        "img,picture,video,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}</style>"
+
+private fun darkenHtml(html: String): String {
+    val i = html.indexOf("</head>", ignoreCase = true)
+    return if (i >= 0) html.substring(0, i) + DARK_CSS + html.substring(i) else DARK_CSS + html
 }

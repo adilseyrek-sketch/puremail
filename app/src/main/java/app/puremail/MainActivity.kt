@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,7 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,6 +41,7 @@ import app.puremail.ui.ComposeScreen
 import app.puremail.ui.ListScreen
 import app.puremail.ui.MessageScreen
 import app.puremail.ui.PureMailTheme
+import app.puremail.ui.isAppDark
 import app.puremail.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
@@ -49,8 +54,21 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         val repo = (application as PureMailApp).repo
         setContent {
-            PureMailTheme {
-                AppRoot(repo, mailto) { mailto = null }
+            val dark = isAppDark(repo)
+            // Statusleisten-Symbole passend zum gewählten Design (nicht nur zur Systemvorgabe)
+            DisposableEffect(dark) {
+                val style = if (dark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+            PureMailTheme(dark) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    AppRoot(repo, mailto) { mailto = null }
+                }
             }
         }
     }

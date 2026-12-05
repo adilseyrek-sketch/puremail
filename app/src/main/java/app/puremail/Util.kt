@@ -39,7 +39,13 @@ fun friendly(e: Throwable): String = when (e) {
 
 fun htmlToText(html: String?): String {
     if (html.isNullOrBlank()) return ""
-    return Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+    // <style>, <script> und <head> entfernen: sonst landen CSS-Regeln im Text
+    val doc = org.jsoup.Jsoup.parse(html)
+    doc.select("style, script, head, title, meta, link").remove()
+    return Html.fromHtml(doc.body().html(), Html.FROM_HTML_MODE_LEGACY).toString()
+        .replace("\uFFFC", "") // Platzhalterzeichen für Bilder
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
 }
 
 private val subjectPrefix = Regex("^\\s*((re|aw|fw|fwd|wg|antw|sv|tr)(\\[\\d+\\])?\\s*:\\s*)+", RegexOption.IGNORE_CASE)
