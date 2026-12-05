@@ -43,7 +43,7 @@ import app.puremail.mail.Autoconfig
 import app.puremail.mail.MicrosoftOAuth
 import android.content.Intent
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.ui.platform.LocalContext
 import app.puremail.mail.ServerConfig
 import kotlinx.coroutines.CancellationException
@@ -80,26 +80,26 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
 
     val ctx = LocalContext.current
     val msMode = MicrosoftOAuth.isMicrosoft(email) && !manual
-    val oauthResult = MicrosoftOAuth.result.collectAsState().value
-
-    // Rücksprung aus dem Browser nach der Microsoft-Anmeldung
-    LaunchedEffect(oauthResult) {
-        val uri = oauthResult ?: return@LaunchedEffect
-        MicrosoftOAuth.result.value = null
-        busy = true
-        error = null
-        try {
-            val hint = MicrosoftOAuth.pending.value?.loginHint ?: email.trim()
-            val tokens = MicrosoftOAuth.finish(uri)
-            val mail = tokens.email ?: hint
-            repo.addOAuthAccount(mail, name.trim(), tokens)
-            onDone()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = friendly(e)
-        } finally {
-            busy = false
+    // Rücksprung aus dem Browser nach der Microsoft-Anmeldung.
+    // Bewusst mit festem Schlüssel: das Zurücksetzen von result darf diese Verarbeitung nicht abbrechen.
+    LaunchedEffect(Unit) {
+        MicrosoftOAuth.result.filterNotNull().collect { uri ->
+            MicrosoftOAuth.result.value = null
+            busy = true
+            error = null
+            try {
+                val hint = MicrosoftOAuth.pending.value?.loginHint ?: email.trim()
+                val tokens = MicrosoftOAuth.finish(uri)
+                val mail = tokens.email ?: hint
+                repo.addOAuthAccount(mail, name.trim(), tokens)
+                onDone()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendly(e)
+            } finally {
+                busy = false
+            }
         }
     }
 
