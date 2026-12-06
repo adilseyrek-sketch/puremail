@@ -400,23 +400,44 @@ fun ComposeScreen(
                         Box(Modifier.size(10.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(acc.color)))
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(
-                        acc?.email ?: "",
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(Modifier.weight(1f)) {
+                        if (acc != null && acc.displayName.isNotBlank()) {
+                            Text(acc.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                acc.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(acc?.email ?: "", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                     if (accounts.size > 1) {
                         Icon(Icons.Filled.ExpandMore, contentDescription = "Absender wählen", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 DropdownMenu(expanded = fromMenu, onDismissRequest = { fromMenu = false }) {
                     for (a in accounts) {
-                        DropdownMenuItem(text = { Text(a.email) }, onClick = {
-                            fromMenu = false
-                            accountId = a.id
-                        })
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(a.displayName.ifBlank { a.email }, style = MaterialTheme.typography.bodyLarge)
+                                    if (a.displayName.isNotBlank()) {
+                                        Text(
+                                            a.email,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                fromMenu = false
+                                accountId = a.id
+                            }
+                        )
                     }
                 }
             }

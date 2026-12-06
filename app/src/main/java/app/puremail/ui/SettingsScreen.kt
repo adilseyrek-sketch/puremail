@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -160,6 +161,8 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     val vips = repo.vips.collectAsState(initial = emptyList()).value
 
     var removing by remember { mutableStateOf<Account?>(null) }
+    var renaming by remember { mutableStateOf<Account?>(null) }
+    var nameDraft by remember { mutableStateOf("") }
     var syncMenu by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -334,9 +337,25 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    IconButton(onClick = { renaming = a; nameDraft = a.displayName }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Absendername ändern")
+                    }
                     IconButton(onClick = { removing = a }) {
                         Icon(Icons.Filled.Delete, contentDescription = "Konto entfernen")
                     }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { renaming = a; nameDraft = a.displayName }
+                        .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                ) {
+                    Text("Absendername: ", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        a.displayName.ifBlank { "(keiner – nur Adresse)" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (a.displayName.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
                 Row(
                     Modifier.fillMaxWidth().clickable { pushToggle(a.id, !a.push) }
@@ -362,12 +381,46 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.11.0",
+                "PUREMAIL 0.12.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)
             )
         }
+    }
+
+    val rn = renaming
+    if (rn != null) {
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Absendername") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(rn.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        singleLine = true,
+                        placeholder = { Text("Vor- und Nachname") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "Empfänger sehen: " + (if (nameDraft.isBlank()) rn.email else nameDraft.trim() + " <" + rn.email + ">"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = rn.id
+                    val n = nameDraft
+                    renaming = null
+                    scope.launch { repo.setDisplayName(id, n) }
+                }) { Text("Speichern") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Abbrechen") } }
+        )
     }
 
     if (autostartDialog) {

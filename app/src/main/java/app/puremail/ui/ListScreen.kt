@@ -410,7 +410,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawer.open() } }) {
+                        IconButton(onClick = { if (drawer.isClosed && !drawer.isAnimationRunning) scope.launch { drawer.open() } }) {
                             Icon(Icons.Filled.Menu, contentDescription = "Menü")
                         }
                     },

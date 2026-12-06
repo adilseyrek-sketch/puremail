@@ -81,7 +81,7 @@ class MailRepository(private val ctx: Context) {
         }
         val acc = Account(
             email = email,
-            displayName = displayName.ifBlank { email.substringBefore('@') },
+            displayName = displayName.trim(),
             username = user,
             imapHost = cfg.imapHost,
             imapPort = cfg.imapPort,
@@ -114,7 +114,7 @@ class MailRepository(private val ctx: Context) {
         }
         val acc = Account(
             email = email,
-            displayName = displayName.ifBlank { email.substringBefore('@') },
+            displayName = displayName.trim(),
             username = email,
             imapHost = "outlook.office365.com",
             imapPort = 993,
@@ -178,6 +178,12 @@ class MailRepository(private val ctx: Context) {
             else -> ""
         }.trimEnd()
         return if (text.isBlank()) "" else "\n\n-- \n" + text
+    }
+
+    /** Absendername eines Kontos ändern (erscheint beim Empfänger als „Name <adresse>“). */
+    suspend fun setDisplayName(id: Long, name: String) {
+        val a = db.accounts().get(id) ?: return
+        db.accounts().update(a.copy(displayName = name.trim()))
     }
 
     /** Push für ein Konto ein-/ausschalten und den Push-Dienst anpassen. */

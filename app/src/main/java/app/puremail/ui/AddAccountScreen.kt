@@ -219,7 +219,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Anzeigename (optional)") },
+                label = { Text("Absendername, z. B. Vor- und Nachname") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
