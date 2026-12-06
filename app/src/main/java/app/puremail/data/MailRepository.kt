@@ -9,6 +9,8 @@ import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import app.puremail.ACCOUNT_COLORS
+import app.puremail.R
+import app.puremail.T
 import app.puremail.mail.AttachmentInfo
 import app.puremail.mail.AttachmentJson
 import app.puremail.mail.MailClient
@@ -70,7 +72,7 @@ class MailRepository(private val ctx: Context) {
     ): Long {
         val existing = db.accounts().allNow()
         if (existing.any { it.email.equals(email, ignoreCase = true) }) {
-            throw IllegalStateException("Dieses Konto ist bereits eingerichtet.")
+            throw IllegalStateException(T.s(R.string.err_account_exists))
         }
         val user = if (!username.isNullOrBlank()) {
             username
@@ -110,7 +112,7 @@ class MailRepository(private val ctx: Context) {
     suspend fun addOAuthAccount(email: String, displayName: String, tokens: MicrosoftOAuth.Tokens): Long {
         val existing = db.accounts().allNow()
         if (existing.any { it.email.equals(email, ignoreCase = true) }) {
-            throw IllegalStateException("Dieses Konto ist bereits eingerichtet.")
+            throw IllegalStateException(T.s(R.string.err_account_exists))
         }
         val acc = Account(
             email = email,
@@ -156,7 +158,7 @@ class MailRepository(private val ctx: Context) {
     private suspend fun secret(a: Account): String {
         if (a.authType != "OAUTH_MS") return creds.get(a.id)
         return tokenLock.withLock {
-            val raw = creds.getOAuth(a.id) ?: throw IOException("Microsoft-Anmeldung fehlt. Konto bitte neu hinzufügen.")
+            val raw = creds.getOAuth(a.id) ?: throw IOException(T.s(R.string.err_ms_missing))
             val o = JSONObject(raw)
             val access = o.optString("a")
             val expires = o.optLong("e", 0L)
@@ -325,7 +327,7 @@ class MailRepository(private val ctx: Context) {
         val safe = att.name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
         val f = File(dir, m.id.toString() + "_" + att.path.replace('/', '-') + "_" + safe)
         if (!f.exists() || f.length() == 0L) {
-            val a = db.accounts().get(m.accountId) ?: throw IllegalStateException("Konto nicht gefunden")
+            val a = db.accounts().get(m.accountId) ?: throw IllegalStateException(T.s(R.string.err_account_not_found))
             MailClient.downloadAttachment(a, secret(a), m.folder, m.uid, att.path, f)
         }
         f
@@ -335,7 +337,7 @@ class MailRepository(private val ctx: Context) {
 
     suspend fun send(accountId: Long, d: Draft) {
         withContext(io) {
-            val a = db.accounts().get(accountId) ?: throw IllegalStateException("Konto nicht gefunden")
+            val a = db.accounts().get(accountId) ?: throw IllegalStateException(T.s(R.string.err_account_not_found))
             val pw = secret(a)
             val atts = d.attachments.map { readAttachment(it) }
             val refs = listOfNotNull(d.references, d.inReplyTo).joinToString(" ").ifBlank { null }
@@ -356,7 +358,7 @@ class MailRepository(private val ctx: Context) {
     }
 
     private fun readAttachment(uri: Uri): MailClient.OutAttachment {
-        var name = "Anhang"
+        var name = T.s(R.string.attachment)
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
                 val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -365,7 +367,7 @@ class MailRepository(private val ctx: Context) {
         }
         val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Anhang nicht lesbar: $name")
+            ?: throw IllegalStateException(T.s(R.string.err_attachment_read, name))
         return MailClient.OutAttachment(name, mime, bytes)
     }
 

@@ -2,6 +2,9 @@
 
 package app.puremail.ui
 
+import app.puremail.R
+import app.puremail.T
+import app.puremail.folderLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
@@ -181,12 +184,15 @@ fun ComposeScreen(
             val date = fullDate(m.date)
             if (mode == "forward") {
                 subject = withPrefix(m.subject, "Fwd: ", Regex("^(fwd|fw|wg):", RegexOption.IGNORE_CASE))
-                body = "\n\n---------- Weitergeleitete Nachricht ----------\nVon: " + who +
-                    "\nDatum: " + date + "\nBetreff: " + m.subject + "\nAn: " + m.toText + "\n\n" + plain
+                body = "\n\n" + T.s(R.string.fwd_header) +
+                    "\n" + T.s(R.string.hdr_from) + ": " + who +
+                    "\n" + T.s(R.string.hdr_date) + ": " + date +
+                    "\n" + T.s(R.string.hdr_subject) + ": " + m.subject +
+                    "\n" + T.s(R.string.hdr_to) + ": " + m.toText + "\n\n" + plain
             } else {
                 to = m.fromAddr
                 subject = withPrefix(m.subject, "Re: ", Regex("^(re|aw):", RegexOption.IGNORE_CASE))
-                body = "\n\nAm " + date + " schrieb " + who + ":\n" + quoted
+                body = "\n\n" + T.s(R.string.quote_header, date, who) + "\n" + quoted
                 inReplyTo = m.messageIdHeader
                 references = m.referencesHeader
                 if (mode == "replyall") {
@@ -251,7 +257,7 @@ fun ComposeScreen(
 
     fun displayName(uriString: String): String {
         val uri = Uri.parse(uriString)
-        var name = "Anhang"
+        var name = T.s(R.string.attachment)
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
                 val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -264,12 +270,12 @@ fun ComposeScreen(
     fun send() {
         error = null
         if (to.isBlank()) {
-            error = "Bitte einen Empfänger eingeben."
+            error = T.s(R.string.err_no_recipient)
             return
         }
         val acc = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
         if (acc == null) {
-            error = "Kein Konto vorhanden."
+            error = T.s(R.string.err_no_account)
             return
         }
         sending = true
@@ -279,7 +285,7 @@ fun ComposeScreen(
                     acc.id,
                     Draft(to, cc, bcc, subject, body, inReplyTo, references, attachments.map { Uri.parse(it) })
                 )
-                Toast.makeText(ctx, "Gesendet", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, T.s(R.string.sent_toast), Toast.LENGTH_SHORT).show()
                 nav.popBackStack()
             } catch (e: CancellationException) {
                 throw e
@@ -298,9 +304,9 @@ fun ComposeScreen(
             try {
                 val lang = TranslationService.detect(body)
                 if (lang == null) {
-                    error = "Sprache des Textes nicht erkannt."
+                    error = T.s(R.string.err_text_lang_unknown)
                 } else if (lang == target) {
-                    error = "Der Text ist bereits auf " + langName(target) + "."
+                    error = T.s(R.string.text_already_in, langName(target))
                 } else {
                     undoBody = body
                     body = TranslationService.translate(body, lang, target)
@@ -308,7 +314,7 @@ fun ComposeScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = "Übersetzung fehlgeschlagen: " + friendly(e)
+                error = T.s(R.string.translation_failed, friendly(e))
             } finally {
                 trBusy = false
             }
@@ -319,10 +325,10 @@ fun ComposeScreen(
     val langs = remember { TranslationService.supportedLanguages().sortedBy { langName(it) } }
 
     val screenTitle = when (mode) {
-        "reply" -> "Antworten"
-        "replyall" -> "Allen antworten"
-        "forward" -> "Weiterleiten"
-        else -> "Neue Nachricht"
+        "reply" -> T.s(R.string.reply)
+        "replyall" -> T.s(R.string.reply_all)
+        "forward" -> T.s(R.string.forward)
+        else -> T.s(R.string.new_message)
     }
     val fieldFocus: (String) -> Unit = { focus = it }
 
@@ -339,19 +345,19 @@ fun ComposeScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (dirty && !sending) showDiscard = true else nav.popBackStack() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Schließen")
+                        Icon(Icons.Filled.Close, contentDescription = T.s(R.string.close))
                     }
                 },
                 actions = {
                     IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Filled.AttachFile, contentDescription = "Anhang hinzufügen")
+                        Icon(Icons.Filled.AttachFile, contentDescription = T.s(R.string.add_attachment))
                     }
                     IconButton(onClick = { trMenu = true }, enabled = body.isNotBlank() && !trBusy) {
-                        Icon(Icons.Filled.Translate, contentDescription = "Text übersetzen")
+                        Icon(Icons.Filled.Translate, contentDescription = T.s(R.string.translate_text))
                     }
                     DropdownMenu(expanded = trMenu, onDismissRequest = { trMenu = false }) {
                         for (l in langs) {
-                            DropdownMenuItem(text = { Text("Übersetzen nach " + langName(l)) }, onClick = {
+                            DropdownMenuItem(text = { Text(T.s(R.string.translate_to, langName(l))) }, onClick = {
                                 trMenu = false
                                 translateBody(l)
                             })
@@ -362,7 +368,7 @@ fun ComposeScreen(
                         enabled = !sending,
                         modifier = Modifier.padding(end = 8.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Senden")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = T.s(R.string.send))
                     }
                 }
             )
@@ -393,7 +399,7 @@ fun ComposeScreen(
             val acc = accounts.firstOrNull { it.id == accountId }
             Box {
                 FieldRow(
-                    label = "Von",
+                    label = T.s(R.string.hdr_from),
                     modifier = if (accounts.size > 1) Modifier.clickable { fromMenu = true } else Modifier
                 ) {
                     if (acc != null) {
@@ -415,7 +421,7 @@ fun ComposeScreen(
                         }
                     }
                     if (accounts.size > 1) {
-                        Icon(Icons.Filled.ExpandMore, contentDescription = "Absender wählen", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Filled.ExpandMore, contentDescription = T.s(R.string.choose_sender), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 DropdownMenu(expanded = fromMenu, onDismissRequest = { fromMenu = false }) {
@@ -443,18 +449,18 @@ fun ComposeScreen(
             }
 
             RecipientField(
-                "An", to, { to = it }, { fieldFocus("to") },
+                T.s(R.string.hdr_to), to, { to = it }, { fieldFocus("to") },
                 if (focus == "to") suggestions else emptyList(),
                 { to = applySuggestion(to, it) },
                 trailing = if (!showCc) {
-                    { TextButton(onClick = { showCc = true }) { Text("Cc/Bcc") } }
+                    { TextButton(onClick = { showCc = true }) { Text(T.s(R.string.cc_bcc)) } }
                 } else null
             )
             if (showCc) {
-                RecipientField("Cc", cc, { cc = it }, { fieldFocus("cc") }, if (focus == "cc") suggestions else emptyList(), {
+                RecipientField(T.s(R.string.cc), cc, { cc = it }, { fieldFocus("cc") }, if (focus == "cc") suggestions else emptyList(), {
                     cc = applySuggestion(cc, it)
                 })
-                RecipientField("Bcc", bcc, { bcc = it }, { fieldFocus("bcc") }, if (focus == "bcc") suggestions else emptyList(), {
+                RecipientField(T.s(R.string.bcc), bcc, { bcc = it }, { fieldFocus("bcc") }, if (focus == "bcc") suggestions else emptyList(), {
                     bcc = applySuggestion(bcc, it)
                 })
             }
@@ -467,7 +473,7 @@ fun ComposeScreen(
                 PlainField(
                     value = subject,
                     onValue = { subject = it },
-                    placeholder = "Betreff",
+                    placeholder = T.s(R.string.hdr_subject),
                     style = MaterialTheme.typography.titleMedium,
                     singleLine = true,
                     onFocus = { fieldFocus("") },
@@ -498,7 +504,7 @@ fun ComposeScreen(
                                 modifier = Modifier.weight(1f).padding(start = 8.dp)
                             )
                             IconButton(onClick = { attachments = attachments - a }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Anhang entfernen", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Close, contentDescription = T.s(R.string.remove_attachment), modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -511,13 +517,13 @@ fun ComposeScreen(
                 TextButton(onClick = {
                     body = undo
                     undoBody = null
-                }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Übersetzung rückgängig machen") }
+                }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(T.s(R.string.undo_translation)) }
             }
 
             PlainField(
                 value = body,
                 onValue = { body = it },
-                placeholder = "Nachricht schreiben …",
+                placeholder = T.s(R.string.write_message),
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                 singleLine = false,
                 onFocus = { fieldFocus("") },
@@ -529,16 +535,16 @@ fun ComposeScreen(
     if (showDiscard) {
         AlertDialog(
             onDismissRequest = { showDiscard = false },
-            title = { Text("Nachricht verwerfen?") },
-            text = { Text("Entwürfe werden in dieser Version nicht gespeichert.") },
+            title = { Text(T.s(R.string.discard_title)) },
+            text = { Text(T.s(R.string.discard_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     showDiscard = false
                     nav.popBackStack()
-                }) { Text("Verwerfen") }
+                }) { Text(T.s(R.string.discard)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscard = false }) { Text("Weiter bearbeiten") }
+                TextButton(onClick = { showDiscard = false }) { Text(T.s(R.string.keep_editing)) }
             }
         )
     }

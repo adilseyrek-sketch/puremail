@@ -48,14 +48,10 @@ class PushService : Service() {
             this, 0, packageManager.getLaunchIntentForPackage(packageName),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val text = when (count) {
-            0 -> "Verbindung wird aufgebaut …"
-            1 -> "Wartet auf neue Mails (1 Konto)"
-            else -> "Wartet auf neue Mails ($count Konten)"
-        }
+        val text = if (count == 0) T.s(R.string.push_connecting) else T.p(R.plurals.push_waiting, count)
         val n = NotificationCompat.Builder(this, CHANNEL_PUSH)
             .setSmallIcon(R.drawable.ic_stat_mail)
-            .setContentTitle("PUREMAIL Push")
+            .setContentTitle(T.s(R.string.push_title))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

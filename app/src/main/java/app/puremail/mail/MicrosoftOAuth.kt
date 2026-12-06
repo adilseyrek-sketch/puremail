@@ -2,6 +2,8 @@ package app.puremail.mail
 
 import android.net.Uri
 import android.util.Base64
+import app.puremail.R
+import app.puremail.T
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -81,16 +83,16 @@ object MicrosoftOAuth {
 
     /** Wertet den Rücksprung aus und tauscht den Code gegen Tokens. */
     suspend fun finish(redirect: Uri): Tokens {
-        val p = pending.value ?: throw IllegalStateException("Keine laufende Microsoft-Anmeldung.")
+        val p = pending.value ?: throw IllegalStateException(T.s(R.string.err_ms_no_pending))
         val err = redirect.getQueryParameter("error")
         if (err != null) {
             val desc = redirect.getQueryParameter("error_description") ?: ""
-            throw IOException("Microsoft-Anmeldung abgebrochen: $err $desc".trim())
+            throw IOException(T.s(R.string.err_ms_cancelled, "$err $desc".trim()))
         }
         if (redirect.getQueryParameter("state") != p.state) {
-            throw IOException("Microsoft-Anmeldung: ungültige Antwort (state).")
+            throw IOException(T.s(R.string.err_ms_state))
         }
-        val code = redirect.getQueryParameter("code") ?: throw IOException("Microsoft-Anmeldung: kein Code erhalten.")
+        val code = redirect.getQueryParameter("code") ?: throw IOException(T.s(R.string.err_ms_no_code))
         val json = post(
             "grant_type=authorization_code" +
                 "&client_id=" + enc(CLIENT_ID) +
@@ -115,7 +117,7 @@ object MicrosoftOAuth {
 
     private fun parseTokens(json: JSONObject, oldRefresh: String?): Tokens {
         val access = json.optString("access_token")
-        if (access.isEmpty()) throw IOException("Microsoft hat kein Zugriffstoken geliefert.")
+        if (access.isEmpty()) throw IOException(T.s(R.string.err_ms_no_token))
         val refresh = json.optString("refresh_token").ifEmpty { oldRefresh ?: "" }
         val expires = System.currentTimeMillis() + json.optLong("expires_in", 3600L) * 1000L
         return Tokens(access, refresh, expires, emailFromIdToken(json.optString("id_token")))
@@ -146,7 +148,7 @@ object MicrosoftOAuth {
             val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
             if (!ok) {
                 val desc = json.optString("error_description").ifEmpty { json.optString("error") }.ifEmpty { "HTTP " + conn.responseCode }
-                throw IOException("Microsoft-Anmeldung fehlgeschlagen: " + desc.lineSequence().first())
+                throw IOException(T.s(R.string.err_ms_failed, desc.lineSequence().first()))
             }
             json
         } finally {

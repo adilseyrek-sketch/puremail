@@ -2,6 +2,9 @@
 
 package app.puremail.ui
 
+import app.puremail.R
+import app.puremail.T
+import app.puremail.folderLabel
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -168,33 +171,51 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Einstellungen") },
+                title = { Text(T.s(R.string.settings)) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = T.s(R.string.back))
                     }
                 }
             )
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            SectionTitle("Darstellung")
+            SectionTitle(T.s(R.string.appearance))
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = themeMode == "system", onClick = { p.themeMode.set("system") }, label = { Text("Wie System") })
-                FilterChip(selected = themeMode == "light", onClick = { p.themeMode.set("light") }, label = { Text("Hell") })
-                FilterChip(selected = themeMode == "dark", onClick = { p.themeMode.set("dark") }, label = { Text("Dunkel") })
+                FilterChip(selected = themeMode == "system", onClick = { p.themeMode.set("system") }, label = { Text(T.s(R.string.theme_system)) })
+                FilterChip(selected = themeMode == "light", onClick = { p.themeMode.set("light") }, label = { Text(T.s(R.string.theme_light)) })
+                FilterChip(selected = themeMode == "dark", onClick = { p.themeMode.set("dark") }, label = { Text(T.s(R.string.theme_dark)) })
+            }
+            Column(
+                Modifier.fillMaxWidth().clickable {
+                    val i = if (Build.VERSION.SDK_INT >= 33) {
+                        Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:" + ctx.packageName))
+                    } else {
+                        Intent(Settings.ACTION_LOCALE_SETTINGS)
+                    }
+                    try { ctx.startActivity(i) } catch (e: Exception) { }
+                }.padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Text(T.s(R.string.app_language), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.getDefault()).replaceFirstChar { it.uppercase() } +
+                        " · " + T.s(R.string.app_language_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             SwitchRow(
-                "Mails im dunklen Design ebenfalls dunkel",
-                "Gilt für HTML-Mails, wenn PUREMAIL dunkel dargestellt wird. Bilder behalten ihre Farben.",
+                T.s(R.string.dark_mail),
+                T.s(R.string.dark_mail_sub),
                 darkMail
             ) { p.darkMail.set(it) }
 
             Text(
-                "Seitenmenü",
+                T.s(R.string.side_menu),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
             )
@@ -202,31 +223,31 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = drawerLayout == "accounts", onClick = { p.drawerLayout.set("accounts") }, label = { Text("Nach Konten") })
-                FilterChip(selected = drawerLayout == "grouped", onClick = { p.drawerLayout.set("grouped") }, label = { Text("Nach Ordnertyp") })
+                FilterChip(selected = drawerLayout == "accounts", onClick = { p.drawerLayout.set("accounts") }, label = { Text(T.s(R.string.by_account)) })
+                FilterChip(selected = drawerLayout == "grouped", onClick = { p.drawerLayout.set("grouped") }, label = { Text(T.s(R.string.by_folder_type)) })
             }
             Text(
-                if (drawerLayout == "accounts") "Je Konto alle Ordner untereinander."
-                else "Alle Posteingänge oben, darunter Gesendet, Spam usw. gebündelt und aufklappbar.",
+                if (drawerLayout == "accounts") T.s(R.string.by_account_sub)
+                else T.s(R.string.by_folder_type_sub),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
-            SectionTitle("Posteingang")
+            SectionTitle(T.s(R.string.folder_inbox))
             SwitchRow(
-                "Posteingänge gemeinsam anzeigen",
-                "Aus: jedes Konto getrennt. Ein: zusätzlich eine gemeinsame Ansicht aller Posteingänge.",
+                T.s(R.string.unified),
+                T.s(R.string.unified_sub),
                 unified
             ) { p.unifiedInbox.set(it) }
             SwitchRow(
-                "Nachrichten zu Unterhaltungen gruppieren",
-                "Aus (Standard): jede Nachricht einzeln, chronologisch.",
+                T.s(R.string.threads),
+                T.s(R.string.threads_sub),
                 threads
             ) { p.threads.set(it) }
             SwitchRow(
-                "Wichtige Absender zuerst",
-                "Aus (Standard). Wichtig ist nur, was du selbst in der Nachricht über das Menü als „Wichtiger Absender“ festlegst.",
+                T.s(R.string.vip_first),
+                T.s(R.string.vip_first_sub),
                 vipFirst
             ) { p.vipFirst.set(it) }
             if (vips.isNotEmpty()) {
@@ -236,55 +257,55 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(v.address, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { scope.launch { repo.toggleVip(v.address) } }) { Text("Entfernen") }
+                        TextButton(onClick = { scope.launch { repo.toggleVip(v.address) } }) { Text(T.s(R.string.remove)) }
                     }
                 }
             }
 
-            SectionTitle("Inhalte")
+            SectionTitle(T.s(R.string.content))
             SwitchRow(
-                "Bilder und externe Inhalte laden",
-                "Aus (Standard): Fremdinhalte in HTML-Mails sind blockiert, pro Nachricht ladbar.",
+                T.s(R.string.load_remote),
+                T.s(R.string.load_remote_sub),
                 images
             ) { p.loadImages.set(it) }
 
-            SectionTitle("Übersetzung")
+            SectionTitle(T.s(R.string.translation))
             SwitchRow(
-                "Fremdsprachige Nachrichten automatisch übersetzen",
-                "Aus (Standard). Übersetzung erfolgt auf dem Gerät (Google ML Kit); je Sprache wird einmalig ein Modell geladen.",
+                T.s(R.string.auto_translate),
+                T.s(R.string.auto_translate_sub),
                 autoTr
             ) { p.autoTranslate.set(it) }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                LanguageDropdown("Übersetzen nach", target) { p.translateTarget.set(it) }
+                LanguageDropdown(T.s(R.string.translate_into), target) { p.translateTarget.set(it) }
             }
             val excludedList = exclude.split(',').filter { it.isNotBlank() }
             Column(
                 Modifier.fillMaxWidth().clickable { excludeDialog = true }.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text("Nicht automatisch übersetzen aus", style = MaterialTheme.typography.bodyLarge)
+                Text(T.s(R.string.no_auto_translate_from), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    if (excludedList.isEmpty()) "Keine Sprache ausgenommen"
+                    if (excludedList.isEmpty()) T.s(R.string.no_lang_excluded)
                     else excludedList.map { langName(it) }.sorted().joinToString(", "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "Manuelles Übersetzen über das Menü einer Nachricht bleibt immer möglich.",
+                    T.s(R.string.manual_translate_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            SectionTitle("Abruf")
+            SectionTitle(T.s(R.string.fetch))
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     OutlinedButton(onClick = { syncMenu = true }) {
-                        Text("Hintergrundabruf: " + if (minutes <= 0) "aus" else "alle $minutes Min.")
+                        Text(if (minutes <= 0) T.s(R.string.bg_fetch_off) else T.s(R.string.bg_fetch_every, minutes))
                     }
                     DropdownMenu(expanded = syncMenu, onDismissRequest = { syncMenu = false }) {
                         for (opt in listOf(0, 15, 30, 60, 120)) {
                             DropdownMenuItem(
-                                text = { Text(if (opt == 0) "Aus" else "Alle $opt Minuten") },
+                                text = { Text(if (opt == 0) T.s(R.string.off) else T.s(R.string.every_n_minutes, opt)) },
                                 onClick = {
                                     syncMenu = false
                                     p.syncMinutes.set(opt)
@@ -295,34 +316,33 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                     }
                 }
             }
-            SwitchRow("Benachrichtigungen bei neuen Nachrichten", null, notif) { p.notifications.set(it) }
+            SwitchRow(T.s(R.string.notify_new), null, notif) { p.notifications.set(it) }
 
-            SectionTitle("Signatur")
+            SectionTitle(T.s(R.string.signature))
             val sigMode = p.signatureMode.flow.collectAsState().value
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = sigMode == "none", onClick = { p.signatureMode.set("none") }, label = { Text("Keine") })
-                FilterChip(selected = sigMode == "master", onClick = { p.signatureMode.set("master") }, label = { Text("Eine für alle") })
-                FilterChip(selected = sigMode == "account", onClick = { p.signatureMode.set("account") }, label = { Text("Je Konto") })
+                FilterChip(selected = sigMode == "none", onClick = { p.signatureMode.set("none") }, label = { Text(T.s(R.string.sig_none)) })
+                FilterChip(selected = sigMode == "master", onClick = { p.signatureMode.set("master") }, label = { Text(T.s(R.string.sig_one)) })
+                FilterChip(selected = sigMode == "account", onClick = { p.signatureMode.set("account") }, label = { Text(T.s(R.string.sig_each)) })
             }
             if (sigMode == "master") {
-                SignatureField("Signatur für alle Konten", p.masterSignature)
+                SignatureField(T.s(R.string.sig_all_accounts), p.masterSignature)
             } else if (sigMode == "account") {
                 for (a in accounts) SignatureField(a.email, p.accountSignature(a.id))
             }
             if (sigMode != "none") {
                 Text(
-                    "Wird beim Schreiben, Antworten und Weiterleiten automatisch eingefügt, über dem zitierten Text. " +
-                        "Wechselst du den Absender, wechselt die Signatur mit.",
+                    T.s(R.string.sig_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
 
-            SectionTitle("Konten")
+            SectionTitle(T.s(R.string.accounts))
             for (a in accounts) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -338,19 +358,19 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                         )
                     }
                     IconButton(onClick = { renaming = a; nameDraft = a.displayName }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Absendername ändern")
+                        Icon(Icons.Filled.Edit, contentDescription = T.s(R.string.edit_sender_name))
                     }
                     IconButton(onClick = { removing = a }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Konto entfernen")
+                        Icon(Icons.Filled.Delete, contentDescription = T.s(R.string.remove_account))
                     }
                 }
                 Row(
                     Modifier.fillMaxWidth().clickable { renaming = a; nameDraft = a.displayName }
                         .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
                 ) {
-                    Text("Absendername: ", style = MaterialTheme.typography.bodyMedium)
+                    Text(T.s(R.string.sender_name_label), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        a.displayName.ifBlank { "(keiner – nur Adresse)" },
+                        a.displayName.ifBlank { T.s(R.string.no_sender_name) },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (a.displayName.isBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -363,9 +383,9 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Sofort benachrichtigen (Push)", style = MaterialTheme.typography.bodyMedium)
+                        Text(T.s(R.string.push_switch), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            if (a.push) "Neue Mails erscheinen sofort." else "Aus: Abruf im eingestellten Abstand.",
+                            if (a.push) T.s(R.string.push_on_sub) else T.s(R.string.push_off_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -377,11 +397,11 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 PushStatus(tick)
             }
             TextButton(onClick = { nav.navigate("add") }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text("Konto hinzufügen")
+                Text(T.s(R.string.add_account))
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.12.1",
+                "PUREMAIL 0.13.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)
@@ -393,7 +413,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     if (rn != null) {
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Absendername") },
+            title = { Text(T.s(R.string.sender_name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(rn.email, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -401,11 +421,11 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                         value = nameDraft,
                         onValueChange = { nameDraft = it },
                         singleLine = true,
-                        placeholder = { Text("Vor- und Nachname") },
+                        placeholder = { Text(T.s(R.string.first_last_name)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "Empfänger sehen: " + (if (nameDraft.isBlank()) rn.email else nameDraft.trim() + " <" + rn.email + ">"),
+                        T.s(R.string.recipients_see, if (nameDraft.isBlank()) rn.email else nameDraft.trim() + " <" + rn.email + ">"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -417,20 +437,19 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                     val n = nameDraft
                     renaming = null
                     scope.launch { repo.setDisplayName(id, n) }
-                }) { Text("Speichern") }
+                }) { Text(T.s(R.string.save)) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Abbrechen") } }
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(T.s(R.string.cancel)) } }
         )
     }
 
     if (autostartDialog) {
         AlertDialog(
             onDismissRequest = { autostartDialog = false },
-            title = { Text("Autostart erlauben") },
+            title = { Text(T.s(R.string.autostart_title)) },
             text = {
                 Text(
-                    "Xiaomi beendet Apps im Hintergrund, auch wenn die Akku-Optimierung aus ist. " +
-                        "Damit Push zuverlässig läuft, schalte im nächsten Fenster „Autostart“ für PUREMAIL ein."
+                    T.s(R.string.autostart_text)
                 )
             },
             confirmButton = {
@@ -438,13 +457,13 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                     autostartDialog = false
                     p.autostartHinted.set(true)
                     openAutostartSettings(ctx)
-                }) { Text("Zu den Einstellungen") }
+                }) { Text(T.s(R.string.to_settings)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     autostartDialog = false
                     p.autostartHinted.set(true)
-                }) { Text("Später") }
+                }) { Text(T.s(R.string.later)) }
             }
         )
     }
@@ -464,15 +483,15 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     if (rm != null) {
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Konto entfernen?") },
-            text = { Text(rm.email + " und alle lokal gespeicherten Nachrichten dieses Kontos werden von diesem Gerät entfernt. Auf dem Server bleibt alles unverändert.") },
+            title = { Text(T.s(R.string.remove_account_title)) },
+            text = { Text(T.s(R.string.remove_account_text, rm.email)) },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
                     scope.launch { repo.removeAccount(rm.id) }
-                }) { Text("Entfernen") }
+                }) { Text(T.s(R.string.remove)) }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Abbrechen") } }
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(T.s(R.string.cancel)) } }
         )
     }
 }
@@ -483,7 +502,7 @@ private fun ExcludeLanguagesDialog(selected: Set<String>, onDone: (Set<String>) 
     var chosen by remember { mutableStateOf(selected) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Nicht übersetzen aus") },
+        title = { Text(T.s(R.string.exclude_dialog_title)) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(langs) { l ->
@@ -499,8 +518,8 @@ private fun ExcludeLanguagesDialog(selected: Set<String>, onDone: (Set<String>) 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDone(chosen) }) { Text("Übernehmen") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Abbrechen") } }
+        confirmButton = { TextButton(onClick = { onDone(chosen) }) { Text(T.s(R.string.apply)) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(T.s(R.string.cancel)) } }
     )
 }
 
@@ -543,15 +562,15 @@ private fun PushStatus(tick: Int) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("Voraussetzungen für Push", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        StatusLine("Benachrichtigungen erlaubt", notifOk) {
+        Text(T.s(R.string.push_requirements), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        StatusLine(T.s(R.string.notifications_allowed), notifOk) {
             ctx.startActivity(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
-        StatusLine("Akku-Optimierung aus", batteryOk) {
+        StatusLine(T.s(R.string.battery_opt_off), batteryOk) {
             try {
                 ctx.startActivity(
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
@@ -564,17 +583,16 @@ private fun PushStatus(tick: Int) {
         if (isXiaomi()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Autostart (Xiaomi): lässt sich nicht automatisch prüfen",
+                    T.s(R.string.autostart_unknown),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { openAutostartSettings(ctx) }) { Text("Öffnen") }
+                TextButton(onClick = { openAutostartSettings(ctx) }) { Text(T.s(R.string.open)) }
             }
         }
         Text(
-            "Solange Push aktiv ist, zeigt Android eine stille Daueranzeige „PUREMAIL Push“. Sie lässt sich in den " +
-                "Benachrichtigungseinstellungen unter „Push-Verbindung“ ausblenden.",
+            T.s(R.string.push_persistent_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer
         )
@@ -586,7 +604,7 @@ private fun StatusLine(label: String, ok: Boolean, fix: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             if (ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
-            contentDescription = if (ok) "erfüllt" else "fehlt",
+            contentDescription = if (ok) T.s(R.string.fulfilled) else T.s(R.string.missing),
             tint = if (ok) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
             modifier = Modifier.size(18.dp)
         )
@@ -596,7 +614,7 @@ private fun StatusLine(label: String, ok: Boolean, fix: () -> Unit) {
             color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.weight(1f).padding(start = 8.dp)
         )
-        if (!ok) TextButton(onClick = fix) { Text("Erlauben") }
+        if (!ok) TextButton(onClick = fix) { Text(T.s(R.string.allow)) }
     }
 }
 
@@ -608,7 +626,7 @@ private fun SignatureField(label: String, pref: app.puremail.data.StrPref) {
         onValueChange = { pref.set(it) },
         label = { Text(label, maxLines = 1) },
         minLines = 3,
-        placeholder = { Text("Name\nFirma\nTelefon") },
+        placeholder = { Text(T.s(R.string.sig_placeholder)) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
     )
 }

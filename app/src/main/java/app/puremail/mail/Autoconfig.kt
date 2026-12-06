@@ -1,6 +1,8 @@
 package app.puremail.mail
 
 import android.net.Uri
+import app.puremail.R
+import app.puremail.T
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,7 +53,7 @@ object Autoconfig {
         add(
             listOf("gmail.com", "googlemail.com"),
             "imap.gmail.com", "smtp.gmail.com", 465, "SSL", false,
-            "Gmail verlangt ein App-Passwort (nicht das normale Kennwort)."
+            T.s(R.string.note_gmail)
         )
         add(
             listOf(
@@ -59,32 +61,32 @@ object Autoconfig {
                 "live.com", "live.de", "msn.com"
             ),
             "outlook.office365.com", "smtp-mail.outlook.com", 587, "STARTTLS", false,
-            "Microsoft-Konten melden sich über die Microsoft-Anmeldung an."
+            T.s(R.string.note_microsoft)
         )
         add(
             listOf("yahoo.com", "yahoo.de", "yahoo.co.uk", "ymail.com"),
             "imap.mail.yahoo.com", "smtp.mail.yahoo.com", 465, "SSL", true,
-            "Yahoo verlangt ein App-Passwort."
+            T.s(R.string.note_yahoo)
         )
         add(
             listOf("icloud.com", "me.com", "mac.com"),
             "imap.mail.me.com", "smtp.mail.me.com", 587, "STARTTLS", true,
-            "iCloud verlangt ein app-spezifisches Passwort."
+            T.s(R.string.note_icloud)
         )
         add(
             listOf("gmx.de", "gmx.net", "gmx.at", "gmx.ch", "gmx.com"),
             "imap.gmx.net", "mail.gmx.net", 587, "STARTTLS", true,
-            "Bei GMX muss der IMAP-Zugriff ggf. in den Einstellungen aktiviert sein."
+            T.s(R.string.note_gmx)
         )
         add(
             listOf("web.de"),
             "imap.web.de", "smtp.web.de", 587, "STARTTLS", true,
-            "Bei WEB.DE muss der IMAP-Zugriff ggf. in den Einstellungen aktiviert sein."
+            T.s(R.string.note_webde)
         )
         add(
             listOf("t-online.de", "magenta.de"),
             "secureimap.t-online.de", "securesmtp.t-online.de", 465, "SSL", true,
-            "T-Online verlangt ein separates E-Mail-Passwort für Programme."
+            T.s(R.string.note_tonline)
         )
         add(listOf("freenet.de"), "mx.freenet.de", "mx.freenet.de", 587, "STARTTLS")
         add(listOf("posteo.de", "posteo.net"), "posteo.de", "posteo.de", 587, "STARTTLS")
@@ -126,7 +128,7 @@ object Autoconfig {
                 "smtp.$domain", 587, "STARTTLS",
                 usernameIsEmail = true,
                 appendSent = true,
-                note = "Einstellungen wurden vermutet.",
+                note = T.s(R.string.note_guessed),
                 guessed = true
             )
         }

@@ -2,6 +2,9 @@
 
 package app.puremail.ui
 
+import app.puremail.R
+import app.puremail.T
+import app.puremail.folderLabel
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.webkit.MimeTypeMap
@@ -115,9 +118,9 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                 val lang = TranslationService.detect(plain)
                 val excludedSet = excluded.split(',').filter { it.isNotBlank() }.toSet()
                 if (lang == null) {
-                    if (manual) trInfo = "Sprache nicht erkannt."
+                    if (manual) trInfo = T.s(R.string.lang_unknown)
                 } else if (lang == target) {
-                    if (manual) trInfo = "Die Nachricht ist bereits auf " + langName(target) + "."
+                    if (manual) trInfo = T.s(R.string.msg_already_in, langName(target))
                 } else if (!manual && excludedSet.contains(lang)) {
                     // Sprache ist in den Einstellungen von der automatischen Übersetzung ausgenommen
                 } else {
@@ -130,13 +133,13 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                         translated = TranslationService.translate(plain, lang, target)
                         translatedHtml = null
                     }
-                    trInfo = "Übersetzt aus " + langName(lang) + " nach " + langName(target)
+                    trInfo = T.s(R.string.translated_from_to, langName(lang), langName(target))
                     showOriginal = false
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                trInfo = "Übersetzung fehlgeschlagen: " + friendly(e)
+                trInfo = T.s(R.string.translation_failed, friendly(e))
             } finally {
                 trBusy = false
             }
@@ -153,37 +156,37 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = T.s(R.string.back))
                     }
                 },
                 actions = {
                     if (m != null) {
                         IconButton(onClick = { nav.navigate("compose?mode=reply&msgId=" + m.id) }) {
-                            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = "Antworten")
+                            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = T.s(R.string.reply))
                         }
                         IconButton(onClick = {
                             repo.delete(m)
                             nav.popBackStack()
-                        }) { Icon(Icons.Filled.Delete, contentDescription = "Löschen") }
+                        }) { Icon(Icons.Filled.Delete, contentDescription = T.s(R.string.delete)) }
                         IconButton(onClick = { menu = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Mehr")
+                            Icon(Icons.Filled.MoreVert, contentDescription = T.s(R.string.more))
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Allen antworten") }, onClick = {
+                            DropdownMenuItem(text = { Text(T.s(R.string.reply_all)) }, onClick = {
                                 menu = false
                                 nav.navigate("compose?mode=replyall&msgId=" + m.id)
                             })
-                            DropdownMenuItem(text = { Text("Weiterleiten") }, onClick = {
+                            DropdownMenuItem(text = { Text(T.s(R.string.forward)) }, onClick = {
                                 menu = false
                                 nav.navigate("compose?mode=forward&msgId=" + m.id)
                             })
-                            DropdownMenuItem(text = { Text("Als ungelesen markieren") }, onClick = {
+                            DropdownMenuItem(text = { Text(T.s(R.string.mark_unread)) }, onClick = {
                                 menu = false
                                 repo.setSeen(m, false)
                                 nav.popBackStack()
                             })
                             DropdownMenuItem(
-                                text = { Text(if (m.flagged) "Markierung entfernen" else "Mit Stern markieren") },
+                                text = { Text(if (m.flagged) T.s(R.string.unstar) else T.s(R.string.star)) },
                                 onClick = {
                                     menu = false
                                     repo.toggleFlag(m)
@@ -192,13 +195,13 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                             )
                             val isVip = vips.any { it.address == m.fromAddr.lowercase() }
                             DropdownMenuItem(
-                                text = { Text(if (isVip) "Aus „Wichtige Absender“ entfernen" else "Zu „Wichtige Absender“ hinzufügen") },
+                                text = { Text(if (isVip) T.s(R.string.vip_remove) else T.s(R.string.vip_add)) },
                                 onClick = {
                                     menu = false
                                     scope.launch { repo.toggleVip(m.fromAddr) }
                                 }
                             )
-                            DropdownMenuItem(text = { Text("Übersetzen") }, onClick = {
+                            DropdownMenuItem(text = { Text(T.s(R.string.translate)) }, onClick = {
                                 menu = false
                                 translate(true)
                             })
@@ -216,7 +219,7 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
             }
             if (m != null) {
                 Text(
-                    m.subject.ifBlank { "(kein Betreff)" },
+                    m.subject.ifBlank { T.s(R.string.no_subject) },
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
                 )
@@ -238,7 +241,7 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                             )
                         }
                         Text(
-                            "An: " + m.toText + " · " + fullDate(m.date),
+                            T.s(R.string.to_line, m.toText, fullDate(m.date)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -279,8 +282,8 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                 }
                 if (hasTranslation) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !showOriginal, onClick = { showOriginal = false }, label = { Text("Übersetzung") })
-                        FilterChip(selected = showOriginal, onClick = { showOriginal = true }, label = { Text("Original") })
+                        FilterChip(selected = !showOriginal, onClick = { showOriginal = false }, label = { Text(T.s(R.string.translation)) })
+                        FilterChip(selected = showOriginal, onClick = { showOriginal = true }, label = { Text(T.s(R.string.original)) })
                     }
                 }
                 val html = m.bodyHtml
@@ -292,11 +295,11 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                 if (html != null && !remoteOk && html.contains("<img", ignoreCase = true)) {
                     Row(Modifier.padding(horizontal = 16.dp)) {
                         Text(
-                            "Externe Inhalte sind blockiert.",
+                            T.s(R.string.remote_blocked),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 12.dp)
                         )
-                        TextButton(onClick = { imagesNow = true }) { Text("Bilder laden") }
+                        TextButton(onClick = { imagesNow = true }) { Text(T.s(R.string.load_images)) }
                     }
                 }
                 if (showTr && trHtml != null) {
@@ -309,7 +312,7 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                     HtmlView(html, remoteOk, darken, Modifier.weight(1f).fillMaxWidth())
                 } else {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                        SelectionContainer { Text(plain.ifBlank { "(kein Text)" }) }
+                        SelectionContainer { Text(plain.ifBlank { T.s(R.string.no_text) }) }
                     }
                 }
             }
@@ -336,7 +339,7 @@ private fun openFile(ctx: android.content.Context, f: java.io.File, att: Attachm
     try {
         ctx.startActivity(i)
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(ctx, "Keine App zum Öffnen dieses Anhangs gefunden.", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, T.s(R.string.no_app_for_attachment), Toast.LENGTH_LONG).show()
     }
 }
 

@@ -2,6 +2,9 @@
 
 package app.puremail.ui
 
+import app.puremail.R
+import app.puremail.T
+import app.puremail.folderLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.height
@@ -117,9 +120,9 @@ fun buildRows(
     if (important.isEmpty()) return group(msgs)
     val rest = msgs.filter { !vips.contains(it.fromAddr.lowercase()) }
     val out = ArrayList<ListRow>()
-    out.add(ListRow.Header("Wichtige Absender"))
+    out.add(ListRow.Header(T.s(R.string.important_senders)))
     out.addAll(group(important))
-    out.add(ListRow.Header("Übrige"))
+    out.add(ListRow.Header(T.s(R.string.others)))
     out.addAll(group(rest))
     return out
 }
@@ -178,8 +181,8 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     val showTo = currentRole == "SENT" || currentRole == "DRAFTS"
     val title = when {
         sel == null -> "PUREMAIL"
-        sel.accountId == null -> "Alle Posteingänge"
-        else -> folders.firstOrNull { it.accountId == sel.accountId && it.path == sel.folder }?.name ?: "Posteingang"
+        sel.accountId == null -> T.s(R.string.all_inboxes)
+        else -> folders.firstOrNull { it.accountId == sel.accountId && it.path == sel.folder }?.let { folderLabel(it.role, it.name) } ?: T.s(R.string.folder_inbox)
     }
     // Bei mehreren Konten steht unter dem Ordnernamen, zu welchem Konto er gehört
     val titleAccount = if (accounts.size > 1 && sel != null && sel.accountId != null) {
@@ -200,14 +203,14 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         AlertDialog(
             onDismissRequest = { confirmExit = false },
             icon = { LogoBadge(40.dp) },
-            title = { Text("PUREMAIL verlassen?") },
+            title = { Text(T.s(R.string.exit_title)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmExit = false
                     activity?.finish()
-                }) { Text("Verlassen") }
+                }) { Text(T.s(R.string.exit)) }
             },
-            dismissButton = { TextButton(onClick = { confirmExit = false }) { Text("Bleiben") } }
+            dismissButton = { TextButton(onClick = { confirmExit = false }) { Text(T.s(R.string.stay)) } }
         )
     }
 
@@ -219,7 +222,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     BrandHeader(
                         when (accounts.size) {
                             1 -> accounts.first().email
-                            else -> accounts.size.toString() + " Konten"
+                            else -> T.p(R.plurals.n_accounts, accounts.size)
                         }
                     )
                     Spacer(Modifier.height(8.dp))
@@ -233,7 +236,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     // Darstellung „Nach Konten“ (wie Version 0.5): je Konto alle Ordner untereinander
                     if (unified && multi) {
                         NavigationDrawerItem(
-                            label = { Text("Alle Posteingänge") },
+                            label = { Text(T.s(R.string.all_inboxes)) },
                             selected = sel != null && sel.accountId == null,
                             badge = {
                                 val n = unreadCount(null, "INBOX")
@@ -255,7 +258,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         val own = folders.filter { it.accountId == a.id }
                         if (own.isEmpty()) {
                             NavigationDrawerItem(
-                                label = { Text("Posteingang") },
+                                label = { Text(T.s(R.string.folder_inbox)) },
                                 selected = sel != null && sel.accountId == a.id && sel.folder == "INBOX",
                                 onClick = { pick(a.id, "INBOX") },
                                 modifier = Modifier.padding(horizontal = 12.dp)
@@ -263,7 +266,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         }
                         for (f in own) {
                             NavigationDrawerItem(
-                                label = { Text(f.name) },
+                                label = { Text(folderLabel(f.role, f.name)) },
                                 selected = sel != null && sel.accountId == a.id && sel.folder == f.path,
                                 badge = {
                                     val n = unreadCount(a.id, f.path)
@@ -277,10 +280,10 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     } else {
                     // Darstellung „Nach Ordnertyp“ (wie Version 0.6)
                     // 1) Posteingänge aller Konten ganz oben
-                    DrawerSection("Posteingänge")
+                    DrawerSection(T.s(R.string.inboxes))
                     if (unified && multi) {
                         DrawerFolder(
-                            title = "Alle Posteingänge",
+                            title = T.s(R.string.all_inboxes),
                             subtitle = null,
                             color = null,
                             selected = sel != null && sel.accountId == null,
@@ -290,7 +293,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     }
                     for (a in accounts) {
                         DrawerFolder(
-                            title = "Posteingang",
+                            title = T.s(R.string.folder_inbox),
                             subtitle = if (multi) a.email else null,
                             color = if (multi) Color(a.color) else null,
                             selected = sel != null && sel.accountId == a.id && sel.folder == "INBOX",
@@ -301,11 +304,11 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
 
                     // 2) Gleichartige Ordner aller Konten gebündelt: Gesendet, Entwürfe, Spam, Papierkorb, Archiv
                     val roleTitles = listOf(
-                        "SENT" to "Gesendet",
-                        "DRAFTS" to "Entwürfe",
-                        "SPAM" to "Spam",
-                        "TRASH" to "Papierkorb",
-                        "ARCHIVE" to "Archiv"
+                        "SENT" to T.s(R.string.folder_sent),
+                        "DRAFTS" to T.s(R.string.folder_drafts),
+                        "SPAM" to T.s(R.string.folder_spam),
+                        "TRASH" to T.s(R.string.folder_trash),
+                        "ARCHIVE" to T.s(R.string.folder_archive)
                     )
                     for ((role, title) in roleTitles) {
                         val list = accounts.flatMap { a ->
@@ -339,7 +342,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         val key = "acc:" + a.id
                         val open = drawerOpen.contains(key) || others.any { sel != null && sel.accountId == a.id && sel.folder == it.path }
                         DrawerSection(
-                            if (multi) "Weitere Ordner · " + a.email else "Weitere Ordner",
+                            if (multi) T.s(R.string.more_folders_of, a.email) else T.s(R.string.more_folders),
                             expandable = true,
                             expanded = open,
                             count = others.size
@@ -362,7 +365,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     NavigationDrawerItem(
-                        label = { Text("Konto hinzufügen") },
+                        label = { Text(T.s(R.string.add_account)) },
                         selected = false,
                         onClick = {
                             scope.launch { drawer.close() }
@@ -370,7 +373,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         }
                     )
                     NavigationDrawerItem(
-                        label = { Text("Einstellungen") },
+                        label = { Text(T.s(R.string.settings)) },
                         selected = false,
                         onClick = {
                             scope.launch { drawer.close() }
@@ -390,7 +393,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 value = query,
                                 onValueChange = { query = it },
                                 singleLine = true,
-                                placeholder = { Text("Suchen") },
+                                placeholder = { Text(T.s(R.string.search)) },
                                 keyboardOptions = KeyboardOptions.Default,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -411,7 +414,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     },
                     navigationIcon = {
                         IconButton(onClick = { if (drawer.isClosed && !drawer.isAnimationRunning) scope.launch { drawer.open() } }) {
-                            Icon(Icons.Filled.Menu, contentDescription = "Menü")
+                            Icon(Icons.Filled.Menu, contentDescription = T.s(R.string.menu))
                         }
                     },
                     actions = {
@@ -419,13 +422,13 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                             IconButton(onClick = {
                                 searching = false
                                 query = ""
-                            }) { Icon(Icons.Filled.Close, contentDescription = "Suche schließen") }
+                            }) { Icon(Icons.Filled.Close, contentDescription = T.s(R.string.close_search)) }
                         } else {
                             IconButton(onClick = { searching = true }) {
-                                Icon(Icons.Filled.Search, contentDescription = "Suchen")
+                                Icon(Icons.Filled.Search, contentDescription = T.s(R.string.search))
                             }
                             IconButton(onClick = { vm.refresh() }) {
-                                Icon(Icons.Filled.Refresh, contentDescription = "Aktualisieren")
+                                Icon(Icons.Filled.Refresh, contentDescription = T.s(R.string.refresh))
                             }
                         }
                     }
@@ -435,7 +438,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                 FloatingActionButton(onClick = {
                     val acc = sel?.accountId ?: -1L
                     nav.navigate("compose?mode=new&acc=$acc")
-                }) { Icon(Icons.Filled.Edit, contentDescription = "Neue Nachricht") }
+                }) { Icon(Icons.Filled.Edit, contentDescription = T.s(R.string.new_message)) }
             },
             snackbarHost = { SnackbarHost(snack) }
         ) { padding ->
@@ -448,9 +451,9 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     if (rows.isEmpty()) {
                         item {
                             EmptyState(
-                                if (refreshing) "Wird geladen …"
-                                else if (query.isNotBlank()) "Keine Treffer"
-                                else "Keine Nachrichten"
+                                if (refreshing) T.s(R.string.loading)
+                                else if (query.isNotBlank()) T.s(R.string.no_results)
+                                else T.s(R.string.no_messages)
                             )
                         }
                     }
@@ -494,7 +497,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                             TextButton(
                                 onClick = { vm.loadMore() },
                                 modifier = Modifier.fillMaxWidth().padding(8.dp)
-                            ) { Text("Ältere Nachrichten laden") }
+                            ) { Text(T.s(R.string.load_older)) }
                         }
                     }
                 }
@@ -518,9 +521,9 @@ private fun MessageRow(
     val m = item.m
     var menu by remember { mutableStateOf(false) }
     val sender = if (showTo) {
-        m.toText.ifBlank { "(kein Empfänger)" }
+        m.toText.ifBlank { T.s(R.string.no_recipient) }
     } else {
-        m.fromName.ifBlank { m.fromAddr.ifBlank { "(unbekannt)" } }
+        m.fromName.ifBlank { m.fromAddr.ifBlank { T.s(R.string.unknown) } }
     }
     val weight = if (m.seen) FontWeight.Normal else FontWeight.Bold
 
@@ -563,7 +566,7 @@ private fun MessageRow(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        m.subject.ifBlank { "(kein Betreff)" },
+                        m.subject.ifBlank { T.s(R.string.no_subject) },
                         fontWeight = weight,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
@@ -571,10 +574,10 @@ private fun MessageRow(
                         modifier = Modifier.weight(1f)
                     )
                     if (m.flagged) {
-                        Icon(Icons.Filled.Star, contentDescription = "Markiert", modifier = Modifier.size(16.dp), tint = Color(0xFFFFB300))
+                        Icon(Icons.Filled.Star, contentDescription = T.s(R.string.flagged), modifier = Modifier.size(16.dp), tint = Color(0xFFFFB300))
                     }
                     if (m.hasAttachments) {
-                        Icon(Icons.Filled.AttachFile, contentDescription = "Anhang", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.AttachFile, contentDescription = T.s(R.string.attachment), modifier = Modifier.size(16.dp))
                     }
                     if (item.count > 1 && !item.indent) {
                         Spacer(Modifier.width(6.dp))
@@ -598,26 +601,26 @@ private fun MessageRow(
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (item.count > 1 && !item.indent) {
-                DropdownMenuItem(text = { Text("Neueste öffnen") }, onClick = {
+                DropdownMenuItem(text = { Text(T.s(R.string.open_newest)) }, onClick = {
                     menu = false
                     onOpenNewest()
                 })
             }
             DropdownMenuItem(
-                text = { Text(if (m.seen) "Als ungelesen markieren" else "Als gelesen markieren") },
+                text = { Text(if (m.seen) T.s(R.string.mark_unread) else T.s(R.string.mark_read)) },
                 onClick = {
                     menu = false
                     onToggleSeen()
                 }
             )
             DropdownMenuItem(
-                text = { Text(if (m.flagged) "Markierung entfernen" else "Mit Stern markieren") },
+                text = { Text(if (m.flagged) T.s(R.string.unstar) else T.s(R.string.star)) },
                 onClick = {
                     menu = false
                     onToggleFlag()
                 }
             )
-            DropdownMenuItem(text = { Text("Löschen") }, onClick = {
+            DropdownMenuItem(text = { Text(T.s(R.string.delete)) }, onClick = {
                 menu = false
                 onDelete()
             })
@@ -659,7 +662,7 @@ private fun DrawerSection(
             }
             Icon(
                 if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = if (expanded) "Zuklappen" else "Aufklappen",
+                contentDescription = if (expanded) T.s(R.string.collapse) else T.s(R.string.expand),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

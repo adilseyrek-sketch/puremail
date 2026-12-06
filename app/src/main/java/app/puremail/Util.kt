@@ -23,17 +23,16 @@ val ACCOUNT_COLORS = intArrayOf(
 )
 
 fun friendly(e: Throwable): String = when (e) {
-    is AuthenticationFailedException ->
-        "Anmeldung abgelehnt. Kennwort bzw. App-Passwort prüfen. (" + (e.message ?: "") + ")"
+    is AuthenticationFailedException -> T.s(R.string.err_auth, e.message ?: "")
     is MessagingException -> if ((e.message ?: "").contains("No login methods supported", ignoreCase = true)) {
-        "Der Server erlaubt keine Anmeldung mit Kennwort. Bei Microsoft-Konten (Outlook, Hotmail, Live) ist die Microsoft-Anmeldung nötig."
+        T.s(R.string.err_no_password_login)
     } else {
         val n = e.nextException
-        if (n != null && n !== e) friendly(n) else (e.message ?: "Mailfehler")
+        if (n != null && n !== e) friendly(n) else (e.message ?: T.s(R.string.err_mail))
     }
-    is UnknownHostException -> "Server nicht gefunden: " + (e.message ?: "")
-    is SocketTimeoutException -> "Zeitüberschreitung bei der Verbindung"
-    is SSLException -> "Sichere Verbindung fehlgeschlagen: " + (e.message ?: "")
+    is UnknownHostException -> T.s(R.string.err_host, e.message ?: "")
+    is SocketTimeoutException -> T.s(R.string.err_timeout)
+    is SSLException -> T.s(R.string.err_ssl, e.message ?: "")
     else -> e.message ?: e.javaClass.simpleName
 }
 
@@ -57,18 +56,21 @@ fun formatDate(ms: Long): String {
     val now = Calendar.getInstance()
     val d = Calendar.getInstance()
     d.timeInMillis = ms
-    val pattern = when {
-        now.get(Calendar.YEAR) == d.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == d.get(Calendar.DAY_OF_YEAR) -> "HH:mm"
-        now.get(Calendar.YEAR) == d.get(Calendar.YEAR) -> "dd.MM."
-        else -> "dd.MM.yy"
+    val loc = Locale.getDefault()
+    val sameYear = now.get(Calendar.YEAR) == d.get(Calendar.YEAR)
+    return when {
+        sameYear && now.get(Calendar.DAY_OF_YEAR) == d.get(Calendar.DAY_OF_YEAR) ->
+            DateFormat.getTimeInstance(DateFormat.SHORT, loc).format(Date(ms))
+        sameYear ->
+            SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(loc, "dMMM"), loc).format(Date(ms))
+        else -> DateFormat.getDateInstance(DateFormat.SHORT, loc).format(Date(ms))
     }
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 }
 
 fun fullDate(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
 fun langName(tag: String): String {
-    val n = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.GERMAN)
+    val n = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.getDefault())
     return if (n.isBlank()) tag else n
 }

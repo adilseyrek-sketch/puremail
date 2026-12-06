@@ -1,5 +1,7 @@
 package app.puremail.mail
 
+import app.puremail.R
+import app.puremail.T
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -33,9 +35,9 @@ object TranslationService {
      */
     suspend fun translateHtml(html: String, sourceTag: String, targetTag: String): String {
         val src = TranslateLanguage.fromLanguageTag(sourceTag)
-            ?: throw IllegalArgumentException("Quellsprache '$sourceTag' wird nicht unterstützt")
+            ?: throw IllegalArgumentException(T.s(R.string.err_lang_source, sourceTag))
         val tgt = TranslateLanguage.fromLanguageTag(targetTag)
-            ?: throw IllegalArgumentException("Zielsprache '$targetTag' wird nicht unterstützt")
+            ?: throw IllegalArgumentException(T.s(R.string.err_lang_target, targetTag))
         val doc = org.jsoup.Jsoup.parse(html)
         val nodes = ArrayList<org.jsoup.nodes.TextNode>()
         val skip = setOf("style", "script", "head", "title", "code", "pre")
@@ -69,9 +71,9 @@ object TranslationService {
 
     suspend fun translate(text: String, sourceTag: String, targetTag: String): String {
         val src = TranslateLanguage.fromLanguageTag(sourceTag)
-            ?: throw IllegalArgumentException("Quellsprache '$sourceTag' wird nicht unterstützt")
+            ?: throw IllegalArgumentException(T.s(R.string.err_lang_source, sourceTag))
         val tgt = TranslateLanguage.fromLanguageTag(targetTag)
-            ?: throw IllegalArgumentException("Zielsprache '$targetTag' wird nicht unterstützt")
+            ?: throw IllegalArgumentException(T.s(R.string.err_lang_target, targetTag))
         val options = TranslatorOptions.Builder()
             .setSourceLanguage(src)
             .setTargetLanguage(tgt)

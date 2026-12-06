@@ -1,5 +1,7 @@
 package app.puremail.mail
 
+import app.puremail.R
+import app.puremail.T
 import app.puremail.data.Account
 import app.puremail.data.FolderEntity
 import app.puremail.data.MessageEntity
@@ -248,15 +250,8 @@ object MailClient {
         }
     }
 
-    private fun displayName(name: String, role: String): String = when (role) {
-        "INBOX" -> "Posteingang"
-        "SENT" -> "Gesendet"
-        "DRAFTS" -> "Entwürfe"
-        "TRASH" -> "Papierkorb"
-        "SPAM" -> "Spam"
-        "ARCHIVE" -> "Archiv"
-        else -> name
-    }
+    /** Servername; die Anzeige in der App-Sprache übernimmt folderLabel() in der Oberfläche. */
+    private fun displayName(name: String, role: String): String = name
 
     private fun orderOf(role: String): Int = when (role) {
         "INBOX" -> 0
@@ -340,7 +335,7 @@ object MailClient {
 
     fun fetchBody(a: Account, pw: String, path: String, uid: Long): BodyResult {
         return withFolder(a, pw, path, Folder.READ_ONLY) { folder ->
-            val m = folder.getMessageByUID(uid) ?: throw MessagingException("Nachricht auf dem Server nicht gefunden")
+            val m = folder.getMessageByUID(uid) ?: throw MessagingException(T.s(R.string.err_msg_not_on_server))
             val texts = ArrayList<String>()
             val htmls = ArrayList<String>()
             val atts = ArrayList<AttachmentInfo>()
@@ -431,7 +426,7 @@ object MailClient {
                     else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
                 }
                 val size = try { part.size.toLong() } catch (e: Exception) { -1L }
-                atts.add(AttachmentInfo(fileNameOf(part) ?: "Anhang.$ext", size, path, mime))
+                atts.add(AttachmentInfo(fileNameOf(part) ?: (T.s(R.string.attachment) + "." + ext), size, path, mime))
             }
             Kind.INLINE_IMAGE, Kind.SKIP -> {}
         }
@@ -449,7 +444,7 @@ object MailClient {
 
     fun downloadAttachment(a: Account, pw: String, path: String, uid: Long, partPath: String, dest: File) {
         withFolder(a, pw, path, Folder.READ_ONLY) { folder ->
-            val m = folder.getMessageByUID(uid) ?: throw MessagingException("Nachricht auf dem Server nicht gefunden")
+            val m = folder.getMessageByUID(uid) ?: throw MessagingException(T.s(R.string.err_msg_not_on_server))
             var part: Part = m
             if (partPath.isNotEmpty()) {
                 for (idx in partPath.split("/")) {

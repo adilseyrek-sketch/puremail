@@ -2,6 +2,9 @@
 
 package app.puremail.ui
 
+import app.puremail.R
+import app.puremail.T
+import app.puremail.folderLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -106,21 +109,21 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
     fun startMicrosoft() {
         val mail = email.trim()
         if (!MicrosoftOAuth.configured()) {
-            error = "Die Microsoft-Anmeldung ist in dieser Version noch nicht freigeschaltet (Client-ID fehlt)."
+            error = T.s(R.string.err_ms_not_enabled)
             return
         }
         error = null
         try {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, MicrosoftOAuth.begin(mail)))
         } catch (e: Exception) {
-            error = "Kein Browser gefunden: " + friendly(e)
+            error = T.s(R.string.err_no_browser, friendly(e))
         }
     }
 
     fun submit() {
         val mail = email.trim()
         if (!mail.contains('@') || mail.startsWith("@") || mail.endsWith("@")) {
-            error = "Bitte eine gültige E-Mail-Adresse eingeben."
+            error = T.s(R.string.err_invalid_email)
             return
         }
         if (msMode) {
@@ -128,7 +131,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
             return
         }
         if (password.isEmpty()) {
-            error = "Bitte das Kennwort eingeben."
+            error = T.s(R.string.err_enter_password)
             return
         }
         busy = true
@@ -163,11 +166,11 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Konto hinzufügen") },
+                title = { Text(T.s(R.string.add_account)) },
                 navigationIcon = {
                     if (canGoBack) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = T.s(R.string.back))
                         }
                     }
                 }
@@ -188,20 +191,20 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                 contentAlignment = androidx.compose.ui.Alignment.Center
             ) { LogoBadge(96.dp) }
             Text(
-                "E-Mail-Adresse und Kennwort genügen. Die Servereinstellungen werden automatisch ermittelt (nur IMAP).",
+                T.s(R.string.add_intro),
                 style = MaterialTheme.typography.bodyMedium
             )
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
-                label = { Text("E-Mail-Adresse") },
+                label = { Text(T.s(R.string.email_address)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth()
             )
             if (msMode) {
                 Text(
-                    "Microsoft-Konto: Die Anmeldung erfolgt im Browser direkt bei Microsoft. PUREMAIL sieht dein Kennwort nicht.",
+                    T.s(R.string.ms_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -209,7 +212,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text("Kennwort / App-Passwort") },
+                    label = { Text(T.s(R.string.password_label)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -219,7 +222,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Absendername, z. B. Vor- und Nachname") },
+                label = { Text(T.s(R.string.sender_name_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -230,22 +233,22 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
             if (err != null) Text(err, color = MaterialTheme.colorScheme.error)
 
             TextButton(onClick = { manual = !manual }) {
-                Text(if (manual) "Manuelle Einstellungen ausblenden" else "Manuelle Einstellungen")
+                Text(if (manual) T.s(R.string.manual_hide) else T.s(R.string.manual_show))
             }
 
             if (manual) {
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Benutzername") },
+                    label = { Text(T.s(R.string.username)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Eingang (IMAP)", style = MaterialTheme.typography.titleSmall)
+                Text(T.s(R.string.incoming_imap), style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = imapHost,
                     onValueChange = { imapHost = it },
-                    label = { Text("IMAP-Server") },
+                    label = { Text(T.s(R.string.imap_server)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -253,7 +256,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                     OutlinedTextField(
                         value = imapPort,
                         onValueChange = { imapPort = it.filter { c -> c.isDigit() } },
-                        label = { Text("Port") },
+                        label = { Text(T.s(R.string.port)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.width(110.dp)
@@ -261,11 +264,11 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                     FilterChip(selected = imapSec == "SSL", onClick = { imapSec = "SSL"; imapPort = "993" }, label = { Text("SSL/TLS") })
                     FilterChip(selected = imapSec == "STARTTLS", onClick = { imapSec = "STARTTLS"; imapPort = "143" }, label = { Text("STARTTLS") })
                 }
-                Text("Ausgang (SMTP)", style = MaterialTheme.typography.titleSmall)
+                Text(T.s(R.string.outgoing_smtp), style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = smtpHost,
                     onValueChange = { smtpHost = it },
-                    label = { Text("SMTP-Server") },
+                    label = { Text(T.s(R.string.smtp_server)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -273,7 +276,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
                     OutlinedTextField(
                         value = smtpPort,
                         onValueChange = { smtpPort = it.filter { c -> c.isDigit() } },
-                        label = { Text("Port") },
+                        label = { Text(T.s(R.string.port)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.width(110.dp)
@@ -285,7 +288,7 @@ fun AddAccountScreen(repo: MailRepository, canGoBack: Boolean, onBack: () -> Uni
 
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Button(onClick = { submit() }, enabled = !busy) {
-                    Text(if (msMode) "Mit Microsoft anmelden" else if (manual) "Prüfen und hinzufügen" else "Konto hinzufügen")
+                    Text(if (msMode) T.s(R.string.sign_in_microsoft) else if (manual) T.s(R.string.check_and_add) else T.s(R.string.add_account))
                 }
                 if (busy) {
                     CircularProgressIndicator(Modifier.padding(start = 16.dp))

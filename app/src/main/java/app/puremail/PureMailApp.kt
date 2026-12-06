@@ -28,6 +28,7 @@ class PureMailApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        T.app = this
         initMailcap()
         createChannel()
         SyncScheduler.apply(this, repo.prefs.syncMinutes.flow.value)
@@ -51,9 +52,9 @@ class PureMailApp : Application() {
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_MAIL, "Neue Nachrichten", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_MAIL, T.s(R.string.channel_new_mail), NotificationManager.IMPORTANCE_DEFAULT))
             // Dauerhafte, stille Anzeige, solange Push-Verbindungen offen sind (von Android vorgeschrieben)
-            val push = NotificationChannel(CHANNEL_PUSH, "Push-Verbindung", NotificationManager.IMPORTANCE_MIN)
+            val push = NotificationChannel(CHANNEL_PUSH, T.s(R.string.channel_push), NotificationManager.IMPORTANCE_MIN)
             push.setShowBadge(false)
             nm.createNotificationChannel(push)
         }
@@ -109,8 +110,8 @@ object Notifier {
             ctx, id, intent,
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val title = if (count == 1) from else "$count neue Nachrichten"
-        val text = if (count == 1) subject else "Zuletzt von $from"
+        val title = if (count == 1) from else T.p(R.plurals.n_new_messages, count)
+        val text = if (count == 1) subject else T.s(R.string.notif_latest_from, from)
         val b = NotificationCompat.Builder(ctx, CHANNEL_MAIL)
             .setSmallIcon(R.drawable.ic_stat_mail)
             .setContentTitle(title)
