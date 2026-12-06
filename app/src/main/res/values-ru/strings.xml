@@ -212,6 +212,10 @@
     <string name="allow">Разрешить</string>
     <string name="app_language">Язык приложения</string>
     <string name="app_language_sub">Совпадает с языком телефона. В системных настройках можно выбрать для PUREMAIL другой язык.</string>
+    <string name="selected_count">Выбрано: %1$d</string>
+    <string name="select_all">Выбрать все</string>
+    <string name="deselect_all">Снять выделение</string>
+    <string name="delete_hint">Сообщения будут перемещены в корзину.</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d новое сообщение</item>
         <item quantity="few">%1$d новых сообщения</item>
@@ -229,5 +233,11 @@
         <item quantity="few">Ожидание новых писем (%1$d учётные записи)</item>
         <item quantity="many">Ожидание новых писем (%1$d учётных записей)</item>
         <item quantity="other">Ожидание новых писем (%1$d учётных записей)</item>
+    </plurals>
+    <plurals name="delete_n">
+        <item quantity="one">Удалить %1$d сообщение?</item>
+        <item quantity="few">Удалить %1$d сообщения?</item>
+        <item quantity="many">Удалить %1$d сообщений?</item>
+        <item quantity="other">Удалить %1$d сообщений?</item>
     </plurals>
 </resources>

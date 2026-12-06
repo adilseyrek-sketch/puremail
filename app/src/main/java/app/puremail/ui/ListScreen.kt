@@ -6,6 +6,17 @@ import app.puremail.R
 import app.puremail.T
 import app.puremail.folderLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.Drafts
+import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
@@ -148,6 +159,12 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var confirmExit by remember { mutableStateOf(false) }
     val drawerOpen = remember { mutableStateListOf<String>() }
+    // Mehrfachauswahl: IDs der markierten Nachrichten
+    val picked = remember { mutableStateListOf<Long>() }
+    val selecting = picked.isNotEmpty()
+    var confirmBulkDelete by remember { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val activity = LocalContext.current as? android.app.Activity
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -163,6 +180,23 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         if (error != null) {
             snack.showSnackbar(error)
             vm.error.value = null
+        }
+    }
+
+    LaunchedEffect(sel) { picked.clear() }
+    // Benachrichtigung angetippt: passenden Posteingang zeigen
+    val openInbox = app.puremail.OpenInbox.request.collectAsState().value
+    LaunchedEffect(openInbox) {
+        val r = openInbox ?: return@LaunchedEffect
+        app.puremail.OpenInbox.request.value = null
+        searching = false
+        query = ""
+        vm.select(Sel(r.first, "INBOX"))
+    }
+    LaunchedEffect(searching) {
+        if (searching) {
+            searchFocus.requestFocus()
+            keyboard?.show()
         }
     }
 
@@ -201,6 +235,23 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         query = ""
     }
     BackHandler(enabled = !drawer.isOpen && !searching) { confirmExit = true }
+    BackHandler(enabled = selecting) { picked.clear() }
+    if (confirmBulkDelete) {
+        val toDelete = vm.messages.value.filter { picked.contains(it.id) }
+        AlertDialog(
+            onDismissRequest = { confirmBulkDelete = false },
+            title = { Text(T.p(R.plurals.delete_n, toDelete.size)) },
+            text = { Text(T.s(R.string.delete_hint)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBulkDelete = false
+                    repo.deleteMany(toDelete)
+                    picked.clear()
+                }) { Text(T.s(R.string.delete)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmBulkDelete = false }) { Text(T.s(R.string.cancel)) } }
+        )
+    }
     if (confirmExit) {
         AlertDialog(
             onDismissRequest = { confirmExit = false },
@@ -400,6 +451,56 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     ) {
         Scaffold(
             topBar = {
+                val visibleItems = rows.filterIsInstance<ListRow.Item>().map { it.m }
+                val pickedMsgs = visibleItems.filter { picked.contains(it.id) }
+                if (selecting) {
+                    TopAppBar(
+                        title = { Text(T.s(R.string.selected_count, picked.size), maxLines = 1) },
+                        navigationIcon = {
+                            IconButton(onClick = { picked.clear() }) {
+                                Icon(Icons.Filled.Close, contentDescription = T.s(R.string.close))
+                            }
+                        },
+                        actions = {
+                            val allPicked = visibleItems.isNotEmpty() && visibleItems.all { picked.contains(it.id) }
+                            IconButton(onClick = {
+                                if (allPicked) {
+                                    picked.clear()
+                                } else {
+                                    for (m in visibleItems) if (!picked.contains(m.id)) picked.add(m.id)
+                                }
+                            }) {
+                                Icon(
+                                    if (allPicked) Icons.Filled.Deselect else Icons.Filled.SelectAll,
+                                    contentDescription = T.s(if (allPicked) R.string.deselect_all else R.string.select_all)
+                                )
+                            }
+                            val anyUnread = pickedMsgs.any { !it.seen }
+                            IconButton(onClick = {
+                                repo.setSeenMany(pickedMsgs, anyUnread)
+                                picked.clear()
+                            }) {
+                                Icon(
+                                    if (anyUnread) Icons.Filled.Drafts else Icons.Filled.MarkEmailUnread,
+                                    contentDescription = T.s(if (anyUnread) R.string.mark_read else R.string.mark_unread)
+                                )
+                            }
+                            val anyUnflagged = pickedMsgs.any { !it.flagged }
+                            IconButton(onClick = {
+                                repo.setFlaggedMany(pickedMsgs, anyUnflagged)
+                                picked.clear()
+                            }) {
+                                Icon(
+                                    if (anyUnflagged) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                    contentDescription = T.s(if (anyUnflagged) R.string.star else R.string.unstar)
+                                )
+                            }
+                            IconButton(onClick = { confirmBulkDelete = true }) {
+                                Icon(Icons.Filled.Delete, contentDescription = T.s(R.string.delete))
+                            }
+                        }
+                    )
+                } else
                 TopAppBar(
                     title = {
                         if (searching) {
@@ -409,7 +510,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 singleLine = true,
                                 placeholder = { Text(T.s(R.string.search)) },
                                 keyboardOptions = KeyboardOptions.Default,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
                             )
                         } else {
                             Column {
@@ -449,7 +550,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                 )
             },
             floatingActionButton = {
-                FloatingActionButton(onClick = {
+                if (!selecting) FloatingActionButton(onClick = {
                     val acc = sel?.accountId ?: -1L
                     nav.navigate("compose?mode=new&acc=$acc")
                 }) { Icon(Icons.Filled.Edit, contentDescription = T.s(R.string.new_message)) }
@@ -492,6 +593,11 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 account = accounts.firstOrNull { it.id == r.m.accountId },
                                 showAccount = sel != null && sel.accountId == null,
                                 showTo = showTo,
+                                selecting = selecting,
+                                isPicked = picked.contains(r.m.id),
+                                onTogglePick = {
+                                    if (picked.contains(r.m.id)) picked.remove(r.m.id) else picked.add(r.m.id)
+                                },
                                 onOpen = {
                                     if (r.count > 1 && !r.indent) {
                                         if (expanded.contains(r.key)) expanded.remove(r.key) else expanded.add(r.key)
@@ -526,6 +632,9 @@ private fun MessageRow(
     account: Account?,
     showAccount: Boolean,
     showTo: Boolean,
+    selecting: Boolean,
+    isPicked: Boolean,
+    onTogglePick: () -> Unit,
     onOpen: () -> Unit,
     onOpenNewest: () -> Unit,
     onToggleSeen: () -> Unit,
@@ -545,15 +654,31 @@ private fun MessageRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .background(if (isPicked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else Color.Transparent)
+                // Langes Antippen startet die Mehrfachauswahl; im Auswahlmodus markiert ein Tipp
+                .combinedClickable(
+                    onClick = if (selecting) onTogglePick else onOpen,
+                    onLongClick = onTogglePick
+                )
                 .padding(start = if (item.indent) 40.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.Top
         ) {
-            if (showTo) {
+            val avatarSize = if (item.indent) 32.dp else 40.dp
+            if (selecting) {
+                // Auswahlkreis statt Absender-Kreis
+                Box(
+                    Modifier.size(avatarSize).clip(CircleShape)
+                        .background(if (isPicked) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .border(2.dp, if (isPicked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isPicked) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                }
+            } else if (showTo) {
                 val first = m.toText.split(',').firstOrNull()?.trim() ?: ""
-                SenderAvatar("", first, if (item.indent) 32.dp else 40.dp)
+                SenderAvatar("", first, avatarSize)
             } else {
-                SenderAvatar(m.fromName, m.fromAddr, if (item.indent) 32.dp else 40.dp)
+                SenderAvatar(m.fromName, m.fromAddr, avatarSize)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

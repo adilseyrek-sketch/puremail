@@ -313,6 +313,49 @@ class MailRepository(private val ctx: Context) {
         }
     }
 
+    // ------------------------------------------------------------ Mehrfachauswahl
+
+    fun deleteMany(list: List<MessageEntity>) {
+        scope.launch {
+            for (m in list) db.messages().delete(m.id)
+            for ((key, group) in list.groupBy { Pair(it.accountId, it.folder) }) {
+                try {
+                    val a = db.accounts().get(key.first) ?: continue
+                    val trash = db.folders().forAccountNow(a.id).firstOrNull { it.role == "TRASH" }?.path
+                    MailClient.deleteMany(a, secret(a), key.second, group.map { it.uid }, trash)
+                } catch (e: Exception) {
+                    // abgelehnte Nachrichten erscheinen beim nächsten Abruf wieder
+                }
+            }
+        }
+    }
+
+    fun setSeenMany(list: List<MessageEntity>, seen: Boolean) {
+        scope.launch {
+            for (m in list) db.messages().setSeen(m.id, seen)
+            for ((key, group) in list.groupBy { Pair(it.accountId, it.folder) }) {
+                try {
+                    val a = db.accounts().get(key.first) ?: continue
+                    MailClient.setFlagMany(a, secret(a), key.second, group.map { it.uid }, javax.mail.Flags.Flag.SEEN, seen)
+                } catch (e: Exception) {
+                }
+            }
+        }
+    }
+
+    fun setFlaggedMany(list: List<MessageEntity>, flagged: Boolean) {
+        scope.launch {
+            for (m in list) db.messages().setFlagged(m.id, flagged)
+            for ((key, group) in list.groupBy { Pair(it.accountId, it.folder) }) {
+                try {
+                    val a = db.accounts().get(key.first) ?: continue
+                    MailClient.setFlagMany(a, secret(a), key.second, group.map { it.uid }, javax.mail.Flags.Flag.FLAGGED, flagged)
+                } catch (e: Exception) {
+                }
+            }
+        }
+    }
+
     /** Absender in die eigene Liste wichtiger Absender aufnehmen bzw. daraus entfernen. */
     suspend fun toggleVip(address: String) {
         val key = address.lowercase()

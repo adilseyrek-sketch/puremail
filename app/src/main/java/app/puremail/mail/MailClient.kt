@@ -491,6 +491,36 @@ object MailClient {
         }
     }
 
+    /** Mehrere Nachrichten eines Ordners auf einmal löschen (in den Papierkorb kopieren, dann entfernen). */
+    fun deleteMany(a: Account, pw: String, path: String, uids: List<Long>, trashPath: String?) {
+        if (uids.isEmpty()) return
+        withStore(a, pw) { store ->
+            val folder = store.getFolder(path) as IMAPFolder
+            folder.open(Folder.READ_WRITE)
+            try {
+                val msgs = folder.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
+                if (msgs.isNotEmpty()) {
+                    if (trashPath != null && !path.equals(trashPath, ignoreCase = true)) {
+                        folder.copyMessages(msgs, store.getFolder(trashPath))
+                    }
+                    folder.setFlags(msgs, Flags(Flags.Flag.DELETED), true)
+                    folder.expunge()
+                }
+            } finally {
+                try { folder.close(false) } catch (e: Exception) { }
+            }
+        }
+    }
+
+    /** Gelesen bzw. Stern für mehrere Nachrichten eines Ordners setzen. */
+    fun setFlagMany(a: Account, pw: String, path: String, uids: List<Long>, flag: Flags.Flag, value: Boolean) {
+        if (uids.isEmpty()) return
+        withFolder(a, pw, path, Folder.READ_WRITE) { folder ->
+            val msgs = folder.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
+            if (msgs.isNotEmpty()) folder.setFlags(msgs, Flags(flag), value)
+        }
+    }
+
     // ---------------------------------------------------------------- Senden
 
     fun send(a: Account, pw: String, mail: OutgoingMail): MimeMessage {

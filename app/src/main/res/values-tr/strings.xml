@@ -212,6 +212,10 @@
     <string name="allow">İzin ver</string>
     <string name="app_language">Uygulama dili</string>
     <string name="app_language_sub">Telefon dilini izler. Sistem ayarlarından PUREMAIL için farklı bir dil seçebilirsiniz.</string>
+    <string name="selected_count">%1$d seçildi</string>
+    <string name="select_all">Tümünü seç</string>
+    <string name="deselect_all">Seçimi kaldır</string>
+    <string name="delete_hint">İletiler çöp kutusuna taşınır.</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d yeni ileti</item>
         <item quantity="other">%1$d yeni ileti</item>
@@ -223,5 +227,9 @@
     <plurals name="push_waiting">
         <item quantity="one">Yeni e-posta bekleniyor (%1$d hesap)</item>
         <item quantity="other">Yeni e-posta bekleniyor (%1$d hesap)</item>
+    </plurals>
+    <plurals name="delete_n">
+        <item quantity="one">%1$d ileti silinsin mi?</item>
+        <item quantity="other">%1$d ileti silinsin mi?</item>
     </plurals>
 </resources>

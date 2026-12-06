@@ -167,7 +167,9 @@ class PushService : Service() {
                     val newest = fresh.maxByOrNull { it.date } ?: return
                     Notifier.newMail(
                         this@PushService, 1000 + a.id.toInt(), fresh.size,
-                        newest.fromName.ifBlank { newest.fromAddr }, newest.subject, a.email
+                        newest.fromName.ifBlank { newest.fromAddr }, newest.subject, a.email,
+                        msgId = repo.db.messages().idFor(a.id, newest.folder, newest.uid),
+                        accountId = a.id
                     )
                 }
             } catch (e: Exception) {

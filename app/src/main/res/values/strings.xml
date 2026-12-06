@@ -212,6 +212,10 @@
     <string name="allow">Allow</string>
     <string name="app_language">App language</string>
     <string name="app_language_sub">Follows the phone language. You can choose a different language for PUREMAIL in the system settings.</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="select_all">Select all</string>
+    <string name="deselect_all">Deselect all</string>
+    <string name="delete_hint">The messages are moved to the trash.</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d new message</item>
         <item quantity="other">%1$d new messages</item>
@@ -223,5 +227,9 @@
     <plurals name="push_waiting">
         <item quantity="one">Waiting for new mail (%1$d account)</item>
         <item quantity="other">Waiting for new mail (%1$d accounts)</item>
+    </plurals>
+    <plurals name="delete_n">
+        <item quantity="one">Delete %1$d message?</item>
+        <item quantity="other">Delete %1$d messages?</item>
     </plurals>
 </resources>

@@ -147,6 +147,9 @@ interface MessageDao {
     @Query("SELECT uid FROM messages WHERE accountId = :accountId AND folder = :folder")
     suspend fun uids(accountId: Long, folder: String): List<Long>
 
+    @Query("SELECT id FROM messages WHERE accountId = :accountId AND folder = :folder AND uid = :uid LIMIT 1")
+    suspend fun idFor(accountId: Long, folder: String, uid: Long): Long?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(list: List<MessageEntity>)
 

@@ -48,6 +48,7 @@ import app.puremail.ui.SettingsScreen
 class MainActivity : ComponentActivity() {
 
     private var mailto by mutableStateOf<String?>(null)
+    private var openRequest by mutableStateOf<OpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
             }
             PureMailTheme(dark) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    AppRoot(repo, mailto) { mailto = null }
+                    AppRoot(repo, mailto, { mailto = null }, openRequest, { openRequest = null })
                 }
             }
         }
@@ -84,6 +85,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Notifier.ACTION_OPEN) {
+            openRequest = OpenRequest(
+                intent.getLongExtra(Notifier.EXTRA_MSG, -1L),
+                intent.getLongExtra(Notifier.EXTRA_ACCOUNT, -1L),
+                System.nanoTime()
+            )
+            return
+        }
         val data: Uri? = intent?.data
         if (data != null && data.scheme == "puremail" && data.host == "auth") {
             MicrosoftOAuth.result.value = data
@@ -99,8 +108,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Aus einer Benachrichtigung: bestimmte Mail (msgId > 0) oder Posteingang (accountId, -1 = gemeinsam) öffnen. */
+data class OpenRequest(val msgId: Long, val accountId: Long, val stamp: Long)
+
+/** Vom Hauptfenster an die Liste: diesen Posteingang anzeigen (null = gemeinsamer Posteingang). */
+object OpenInbox {
+    val request = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long?, Long>?>(null)
+}
+
 @Composable
-private fun AppRoot(repo: MailRepository, mailto: String?, onMailtoHandled: () -> Unit) {
+private fun AppRoot(
+    repo: MailRepository,
+    mailto: String?,
+    onMailtoHandled: () -> Unit,
+    openRequest: OpenRequest?,
+    onOpenHandled: () -> Unit
+) {
     val accounts = repo.accountsState.collectAsState().value
     if (accounts == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -121,7 +144,15 @@ private fun AppRoot(repo: MailRepository, mailto: String?, onMailtoHandled: () -
         }
     }
 
-    NavHost(navController = nav, startDestination = start) {
+    // Ansichten wechseln sofort, ohne Überblendung
+    NavHost(
+        navController = nav,
+        startDestination = start,
+        enterTransition = { androidx.compose.animation.EnterTransition.None },
+        exitTransition = { androidx.compose.animation.ExitTransition.None },
+        popEnterTransition = { androidx.compose.animation.EnterTransition.None },
+        popExitTransition = { androidx.compose.animation.ExitTransition.None }
+    ) {
         composable("list") { ListScreen(repo, nav) }
         composable(
             "message/{id}",
@@ -170,6 +201,23 @@ private fun AppRoot(repo: MailRepository, mailto: String?, onMailtoHandled: () -
                 launchSingleTop = true
             }
         }
+    }
+
+    // Tipp auf eine Benachrichtigung: zur gemeldeten Mail bzw. in den Posteingang
+    LaunchedEffect(openRequest, accounts.isEmpty()) {
+        val r = openRequest ?: return@LaunchedEffect
+        if (accounts.isEmpty()) return@LaunchedEffect
+        onOpenHandled()
+        if (!nav.popBackStack("list", false)) {
+            nav.navigate("list") { popUpTo(0); launchSingleTop = true }
+        }
+        val unified = repo.prefs.unifiedInbox.flow.value
+        when {
+            unified -> OpenInbox.request.value = Pair(null, r.stamp)
+            r.accountId > 0 -> OpenInbox.request.value = Pair(r.accountId, r.stamp)
+            // mehrere Konten bei getrennten Posteingängen: aktuelle Ansicht behalten
+        }
+        if (r.msgId > 0) nav.navigate("message/${r.msgId}")
     }
 
     // mailto:-Links öffnen das Verfassen-Fenster
