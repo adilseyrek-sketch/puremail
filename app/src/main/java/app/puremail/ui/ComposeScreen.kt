@@ -2,6 +2,26 @@
 
 package app.puremail.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import android.Manifest
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -262,13 +282,28 @@ fun ComposeScreen(
     var trMenu by remember { mutableStateOf(false) }
     val langs = remember { TranslationService.supportedLanguages().sortedBy { langName(it) } }
 
+    val screenTitle = when (mode) {
+        "reply" -> "Antworten"
+        "replyall" -> "Allen antworten"
+        "forward" -> "Weiterleiten"
+        else -> "Neue Nachricht"
+    }
+    val fieldFocus: (String) -> Unit = { focus = it }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Neue Nachricht") },
+                title = {
+                    Text(
+                        screenTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { if (dirty && !sending) showDiscard = true else nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        Icon(Icons.Filled.Close, contentDescription = "Schließen")
                     }
                 },
                 actions = {
@@ -286,7 +321,11 @@ fun ComposeScreen(
                             })
                         }
                     }
-                    IconButton(onClick = { send() }, enabled = !sending) {
+                    FilledIconButton(
+                        onClick = { send() },
+                        enabled = !sending,
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Senden")
                     }
                 }
@@ -303,61 +342,111 @@ fun ComposeScreen(
             if (sending || trBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             val err = error
             if (err != null) {
-                Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+                Text(
+                    err,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .padding(12.dp)
+                )
             }
 
-            if (accounts.size > 1) {
-                val acc = accounts.firstOrNull { it.id == accountId }
-                Row(
-                    Modifier.fillMaxWidth().clickable { fromMenu = true }.padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+            // Von
+            val acc = accounts.firstOrNull { it.id == accountId }
+            Box {
+                FieldRow(
+                    label = "Von",
+                    modifier = if (accounts.size > 1) Modifier.clickable { fromMenu = true } else Modifier
                 ) {
-                    Text("Von: " + (acc?.email ?: ""))
-                    DropdownMenu(expanded = fromMenu, onDismissRequest = { fromMenu = false }) {
-                        for (a in accounts) {
-                            DropdownMenuItem(text = { Text(a.email) }, onClick = {
-                                fromMenu = false
-                                accountId = a.id
-                            })
+                    if (acc != null) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(acc.color)))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        acc?.email ?: "",
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (accounts.size > 1) {
+                        Icon(Icons.Filled.ExpandMore, contentDescription = "Absender wählen", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                DropdownMenu(expanded = fromMenu, onDismissRequest = { fromMenu = false }) {
+                    for (a in accounts) {
+                        DropdownMenuItem(text = { Text(a.email) }, onClick = {
+                            fromMenu = false
+                            accountId = a.id
+                        })
+                    }
+                }
+            }
+
+            RecipientField(
+                "An", to, { to = it }, { fieldFocus("to") },
+                if (focus == "to") suggestions else emptyList(),
+                { to = applySuggestion(to, it) },
+                trailing = if (!showCc) {
+                    { TextButton(onClick = { showCc = true }) { Text("Cc/Bcc") } }
+                } else null
+            )
+            if (showCc) {
+                RecipientField("Cc", cc, { cc = it }, { fieldFocus("cc") }, if (focus == "cc") suggestions else emptyList(), {
+                    cc = applySuggestion(cc, it)
+                })
+                RecipientField("Bcc", bcc, { bcc = it }, { fieldFocus("bcc") }, if (focus == "bcc") suggestions else emptyList(), {
+                    bcc = applySuggestion(bcc, it)
+                })
+            }
+
+            // Betreff
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlainField(
+                    value = subject,
+                    onValue = { subject = it },
+                    placeholder = "Betreff",
+                    style = MaterialTheme.typography.titleMedium,
+                    singleLine = true,
+                    onFocus = { fieldFocus("") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            if (attachments.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (a in attachments) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(start = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                displayName(a),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 8.dp)
+                            )
+                            IconButton(onClick = { attachments = attachments - a }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Anhang entfernen", modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
-                HorizontalDivider()
-            }
-
-            RecipientField("An", to, { to = it }, { focus = "to" }, if (focus == "to") suggestions else emptyList()) {
-                to = applySuggestion(to, it)
-            }
-            if (!showCc) {
-                TextButton(onClick = { showCc = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Text("Cc / Bcc")
-                }
-            } else {
-                RecipientField("Cc", cc, { cc = it }, { focus = "cc" }, if (focus == "cc") suggestions else emptyList()) {
-                    cc = applySuggestion(cc, it)
-                }
-                RecipientField("Bcc", bcc, { bcc = it }, { focus = "bcc" }, if (focus == "bcc") suggestions else emptyList()) {
-                    bcc = applySuggestion(bcc, it)
-                }
-            }
-
-            OutlinedTextField(
-                value = subject,
-                onValueChange = { subject = it },
-                label = { Text("Betreff") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).onFocusChanged {
-                    if (it.isFocused) focus = ""
-                }
-            )
-
-            for (a in attachments) {
-                AssistChip(
-                    onClick = { attachments = attachments - a },
-                    label = { Text(displayName(a)) },
-                    leadingIcon = { Icon(Icons.Filled.Close, contentDescription = "Entfernen") },
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
             val undo = undoBody
@@ -368,14 +457,14 @@ fun ComposeScreen(
                 }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Übersetzung rückgängig machen") }
             }
 
-            OutlinedTextField(
+            PlainField(
                 value = body,
-                onValueChange = { body = it },
-                label = { Text("Nachricht") },
-                minLines = 10,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).onFocusChanged {
-                    if (it.isFocused) focus = ""
-                }
+                onValue = { body = it },
+                placeholder = "Nachricht schreiben …",
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                singleLine = false,
+                onFocus = { fieldFocus("") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(16.dp)
             )
         }
     }
@@ -398,6 +487,61 @@ fun ComposeScreen(
     }
 }
 
+/** Eine Zeile mit kleiner Beschriftung links (Von, An, Cc …) und Inhalt rechts, getrennt durch eine feine Linie. */
+@Composable
+private fun FieldRow(label: String, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(44.dp)
+            )
+            content()
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** Eingabefeld ohne Rahmen, mit Platzhaltertext. */
+@Composable
+private fun PlainField(
+    value: String,
+    onValue: (String) -> Unit,
+    placeholder: String,
+    style: TextStyle,
+    singleLine: Boolean,
+    onFocus: () -> Unit,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    val color = MaterialTheme.colorScheme.onSurface
+    BasicTextField(
+        value = value,
+        onValueChange = onValue,
+        singleLine = singleLine,
+        textStyle = style.copy(color = color),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboardType,
+            capitalization = if (keyboardType == KeyboardType.Email) KeyboardCapitalization.None else KeyboardCapitalization.Sentences
+        ),
+        modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty()) {
+                    Text(placeholder, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                }
+                inner()
+            }
+        }
+    )
+}
+
 @Composable
 private fun RecipientField(
     label: String,
@@ -405,30 +549,49 @@ private fun RecipientField(
     onValue: (String) -> Unit,
     onFocus: () -> Unit,
     suggestions: List<Suggestion>,
-    onPick: (Suggestion) -> Unit
+    onPick: (Suggestion) -> Unit,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     Column {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValue,
-            label = { Text(label) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).onFocusChanged {
-                if (it.isFocused) onFocus()
-            }
-        )
-        for (s in suggestions) {
+        FieldRow(label) {
+            PlainField(
+                value = value,
+                onValue = onValue,
+                placeholder = "",
+                style = MaterialTheme.typography.bodyLarge,
+                singleLine = true,
+                onFocus = onFocus,
+                keyboardType = KeyboardType.Email,
+                modifier = Modifier.weight(1f)
+            )
+            if (trailing != null) trailing()
+        }
+        if (suggestions.isNotEmpty()) {
             Column(
-                Modifier.fillMaxWidth().clickable { onPick(s) }.padding(horizontal = 24.dp, vertical = 8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                    .shadow(4.dp, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
             ) {
-                val n = s.name
-                if (!n.isNullOrBlank()) Text(n, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    s.address,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                for (s in suggestions) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(s) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SenderAvatar(s.name ?: "", s.address, 32.dp)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            val n = s.name
+                            if (!n.isNullOrBlank()) Text(n, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                s.address,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
     }
