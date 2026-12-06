@@ -348,7 +348,8 @@ private fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifi
     AndroidView(
         modifier = modifier,
         factory = { c ->
-            WebView(c).apply {
+            // Immer helles Farbschema melden; das Abdunkeln übernimmt DARK_CSS (sonst doppelte Umkehrung)
+            WebView(android.view.ContextThemeWrapper(c, android.R.style.Theme_Material_Light)).apply {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
@@ -408,8 +409,12 @@ private fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifi
  * Dunkle Darstellung von HTML-Mails: Farben werden invertiert und der Farbton zurückgedreht,
  * Bilder werden doppelt invertiert und behalten damit ihre Originalfarben.
  */
+// Der Filter sitzt auf <body> mit eigenem hellem Grund. Auf <html> wirkte er nicht auf den Seitenhintergrund:
+// Mails ohne eigene Hintergrundfarbe zeigten hellen Text auf Weiß (unlesbar).
 private const val DARK_CSS =
-    "<style>html{background:#fff!important;filter:invert(1) hue-rotate(180deg)!important}" +
+    "<style>html{background:#0f0f0f!important;min-height:100%}" +
+        "body{background:#f0f0f0!important;min-height:100vh;margin:0;padding:8px;box-sizing:border-box;" +
+        "filter:invert(1) hue-rotate(180deg)!important}" +
         "img,picture,video,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}</style>"
 
 private fun darkenHtml(html: String): String {
