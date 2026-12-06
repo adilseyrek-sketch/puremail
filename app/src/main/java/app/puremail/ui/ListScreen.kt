@@ -648,7 +648,9 @@ private fun MessageRow(
     } else {
         m.fromName.ifBlank { m.fromAddr.ifBlank { T.s(R.string.unknown) } }
     }
-    val weight = if (m.seen) FontWeight.Normal else FontWeight.Bold
+    // Ungelesen: kräftig und volle Farbe; gelesen: dünn und etwas blasser
+    val weight = if (m.seen) FontWeight.Light else FontWeight.ExtraBold
+    val textColor = if (m.seen) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
 
     Box {
         Row(
@@ -686,6 +688,7 @@ private fun MessageRow(
                     Text(
                         sender,
                         fontWeight = weight,
+                        color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -707,6 +710,7 @@ private fun MessageRow(
                     Text(
                         m.subject.ifBlank { T.s(R.string.no_subject) },
                         fontWeight = weight,
+                        color = textColor,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
