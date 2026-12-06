@@ -92,6 +92,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     val exclude = p.translateExclude.flow.collectAsState().value
     val themeMode = p.themeMode.flow.collectAsState().value
     val darkMail = p.darkMail.flow.collectAsState().value
+    val drawerLayout = p.drawerLayout.flow.collectAsState().value
     var excludeDialog by remember { mutableStateOf(false) }
     val images = p.loadImages.flow.collectAsState().value
     val minutes = p.syncMinutes.flow.collectAsState().value
@@ -129,6 +130,26 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 "Gilt für HTML-Mails, wenn PUREMAIL dunkel dargestellt wird. Bilder behalten ihre Farben.",
                 darkMail
             ) { p.darkMail.set(it) }
+
+            Text(
+                "Seitenmenü",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+            )
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = drawerLayout == "accounts", onClick = { p.drawerLayout.set("accounts") }, label = { Text("Nach Konten") })
+                FilterChip(selected = drawerLayout == "grouped", onClick = { p.drawerLayout.set("grouped") }, label = { Text("Nach Ordnertyp") })
+            }
+            Text(
+                if (drawerLayout == "accounts") "Je Konto alle Ordner untereinander."
+                else "Alle Posteingänge oben, darunter Gesendet, Spam usw. gebündelt und aufklappbar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
 
             SectionTitle("Posteingang")
             SwitchRow(
@@ -239,7 +260,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.6.0",
+                "PUREMAIL 0.7.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

@@ -134,6 +134,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     val unified = repo.prefs.unifiedInbox.flow.collectAsState().value
     val threads = repo.prefs.threads.flow.collectAsState().value
     val vipFirst = repo.prefs.vipFirst.flow.collectAsState().value
+    val drawerLayout = repo.prefs.drawerLayout.flow.collectAsState().value
     val sel = vm.selection.collectAsState().value
     val msgs = vm.messages.collectAsState().value
     val refreshing = vm.refreshing.collectAsState().value
@@ -228,6 +229,53 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                     }
                     val multi = accounts.size > 1
 
+                    if (drawerLayout == "accounts") {
+                    // Darstellung „Nach Konten“ (wie Version 0.5): je Konto alle Ordner untereinander
+                    if (unified && multi) {
+                        NavigationDrawerItem(
+                            label = { Text("Alle Posteingänge") },
+                            selected = sel != null && sel.accountId == null,
+                            badge = {
+                                val n = unreadCount(null, "INBOX")
+                                if (n > 0) Text(n.toString())
+                            },
+                            onClick = { pick(null, "INBOX") },
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                    for (a in accounts) {
+                        Row(
+                            Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(a.color)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(a.email, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val own = folders.filter { it.accountId == a.id }
+                        if (own.isEmpty()) {
+                            NavigationDrawerItem(
+                                label = { Text("Posteingang") },
+                                selected = sel != null && sel.accountId == a.id && sel.folder == "INBOX",
+                                onClick = { pick(a.id, "INBOX") },
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                        for (f in own) {
+                            NavigationDrawerItem(
+                                label = { Text(f.name) },
+                                selected = sel != null && sel.accountId == a.id && sel.folder == f.path,
+                                badge = {
+                                    val n = unreadCount(a.id, f.path)
+                                    if (n > 0) Text(n.toString())
+                                },
+                                onClick = { pick(a.id, f.path) },
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    }
+                    } else {
+                    // Darstellung „Nach Ordnertyp“ (wie Version 0.6)
                     // 1) Posteingänge aller Konten ganz oben
                     DrawerSection("Posteingänge")
                     if (unified && multi) {
@@ -310,6 +358,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 )
                             }
                         }
+                    }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     NavigationDrawerItem(

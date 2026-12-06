@@ -39,6 +39,8 @@ class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     val unifiedInbox = BoolPref(sp, "unified_inbox", false)
+    /** Seitenmenü: "accounts" = je Konto alle Ordner, "grouped" = Posteingänge oben, Ordnertypen gebündelt */
+    val drawerLayout = StrPref(sp, "drawer_layout", "accounts")
     val threads = BoolPref(sp, "threads", false)
     val vipFirst = BoolPref(sp, "vip_first", false)
     val autoTranslate = BoolPref(sp, "auto_translate", false)
