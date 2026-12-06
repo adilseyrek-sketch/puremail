@@ -129,6 +129,12 @@ fun ComposeScreen(
     var inReplyTo by rememberSaveable { mutableStateOf<String?>(null) }
     var references by rememberSaveable { mutableStateOf<String?>(null) }
     var prefilled by rememberSaveable { mutableStateOf(false) }
+    var prefillDone by rememberSaveable { mutableStateOf(false) }
+    var sigApplied by rememberSaveable { mutableStateOf(false) }
+    var currentSig by rememberSaveable { mutableStateOf("") }
+    var initialBody by rememberSaveable { mutableStateOf("") }
+    var initialTo by rememberSaveable { mutableStateOf(toArg) }
+    var initialSubject by rememberSaveable { mutableStateOf("") }
 
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -159,10 +165,15 @@ fun ComposeScreen(
         prefilled = true
         if (mode == "new" || msgId < 0) {
             showCc = false
+            prefillDone = true
             return@LaunchedEffect
         }
         try {
-            val m = repo.loadBody(msgId) ?: return@LaunchedEffect
+            val m = repo.loadBody(msgId)
+            if (m == null) {
+                prefillDone = true
+                return@LaunchedEffect
+            }
             accountId = m.accountId
             val plain = if ((m.bodyText ?: "").isNotBlank()) m.bodyText ?: "" else htmlToText(m.bodyHtml)
             val quoted = plain.lines().joinToString("\n") { "> $it" }
@@ -192,6 +203,30 @@ fun ComposeScreen(
         } catch (e: Exception) {
             error = friendly(e)
         }
+        prefillDone = true
+    }
+
+    // Signatur einfügen, sobald Konto und Vorbelegung feststehen; bei Wechsel des Absenders austauschen
+    LaunchedEffect(accountId, prefillDone) {
+        if (!prefillDone || accounts.none { it.id == accountId }) return@LaunchedEffect
+        val newSig = repo.signatureBlock(accountId)
+        if (!sigApplied) {
+            body = if (mode == "new" || msgId < 0) body + newSig else newSig + body
+            sigApplied = true
+            initialBody = body
+            initialTo = to
+            initialSubject = subject
+        } else if (newSig != currentSig) {
+            if (currentSig.isNotEmpty() && body.contains(currentSig)) {
+                body = body.replaceFirst(currentSig, newSig)
+            } else if (currentSig.isEmpty() && newSig.isNotEmpty()) {
+                body = if (mode == "new" || msgId < 0) body + newSig else newSig + body
+            }
+            if (body.isNotEmpty() && initialBody.contains(currentSig) && currentSig.isNotEmpty()) {
+                initialBody = initialBody.replaceFirst(currentSig, newSig)
+            }
+        }
+        currentSig = newSig
     }
 
     val activeText = when (focus) {
@@ -210,7 +245,8 @@ fun ComposeScreen(
         }
     }
 
-    val dirty = body.isNotBlank() && !(mode != "new" && body.startsWith("\n\n")) || to.isNotBlank() || subject.isNotBlank()
+    // Nur nachfragen, wenn wirklich etwas geändert wurde (vorbelegter Text und Signatur zählen nicht)
+    val dirty = body != initialBody || to != initialTo || subject != initialSubject || attachments.isNotEmpty()
     BackHandler(enabled = dirty && !sending) { showDiscard = true }
 
     fun displayName(uriString: String): String {

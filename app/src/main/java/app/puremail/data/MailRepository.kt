@@ -170,6 +170,16 @@ class MailRepository(private val ctx: Context) {
         }
     }
 
+    /** Signatur für ein Konto, mit Trennzeile "-- " nach Mail-Konvention; leer, wenn keine. */
+    fun signatureBlock(accountId: Long): String {
+        val text = when (prefs.signatureMode.flow.value) {
+            "master" -> prefs.masterSignature.flow.value
+            "account" -> prefs.accountSignature(accountId).flow.value
+            else -> ""
+        }.trimEnd()
+        return if (text.isBlank()) "" else "\n\n-- \n" + text
+    }
+
     /** Push für ein Konto ein-/ausschalten und den Push-Dienst anpassen. */
     suspend fun setPush(id: Long, on: Boolean) {
         db.accounts().setPush(id, on)

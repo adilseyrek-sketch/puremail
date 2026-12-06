@@ -56,6 +56,14 @@ class Prefs(ctx: Context) {
     val notifications = BoolPref(sp, "notifications", true)
     val notifAsked = BoolPref(sp, "notif_asked", false)
     val contactsAsked = BoolPref(sp, "contacts_asked", false)
+    /** Signatur: "none" = keine, "master" = eine für alle Konten, "account" = je Konto eigene */
+    val signatureMode = StrPref(sp, "signature_mode", "none")
+    val masterSignature = StrPref(sp, "signature_master", "")
+    private val sigFlows = HashMap<Long, StrPref>()
+    fun accountSignature(id: Long): StrPref = synchronized(sigFlows) {
+        sigFlows.getOrPut(id) { StrPref(sp, "signature_acc_$id", "") }
+    }
+
     /** Hinweis auf Xiaomi-Autostart wurde einmal gezeigt */
     val autostartHinted = BoolPref(sp, "autostart_hinted", false)
 }

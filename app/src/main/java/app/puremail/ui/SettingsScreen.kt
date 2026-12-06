@@ -294,6 +294,31 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             SwitchRow("Benachrichtigungen bei neuen Nachrichten", null, notif) { p.notifications.set(it) }
 
+            SectionTitle("Signatur")
+            val sigMode = p.signatureMode.flow.collectAsState().value
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = sigMode == "none", onClick = { p.signatureMode.set("none") }, label = { Text("Keine") })
+                FilterChip(selected = sigMode == "master", onClick = { p.signatureMode.set("master") }, label = { Text("Eine für alle") })
+                FilterChip(selected = sigMode == "account", onClick = { p.signatureMode.set("account") }, label = { Text("Je Konto") })
+            }
+            if (sigMode == "master") {
+                SignatureField("Signatur für alle Konten", p.masterSignature)
+            } else if (sigMode == "account") {
+                for (a in accounts) SignatureField(a.email, p.accountSignature(a.id))
+            }
+            if (sigMode != "none") {
+                Text(
+                    "Wird beim Schreiben, Antworten und Weiterleiten automatisch eingefügt, über dem zitierten Text. " +
+                        "Wechselst du den Absender, wechselt die Signatur mit.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
             SectionTitle("Konten")
             for (a in accounts) {
                 Row(
@@ -337,7 +362,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.10.0",
+                "PUREMAIL 0.11.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)
@@ -520,4 +545,17 @@ private fun StatusLine(label: String, ok: Boolean, fix: () -> Unit) {
         )
         if (!ok) TextButton(onClick = fix) { Text("Erlauben") }
     }
+}
+
+@Composable
+private fun SignatureField(label: String, pref: app.puremail.data.StrPref) {
+    val value = pref.flow.collectAsState().value
+    androidx.compose.material3.OutlinedTextField(
+        value = value,
+        onValueChange = { pref.set(it) },
+        label = { Text(label, maxLines = 1) },
+        minLines = 3,
+        placeholder = { Text("Name\nFirma\nTelefon") },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+    )
 }
