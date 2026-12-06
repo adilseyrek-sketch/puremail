@@ -353,7 +353,20 @@ private fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifi
                 settings.displayZoomControls = false
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
+                addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: android.view.View) {}
+                    override fun onViewDetachedFromWindow(v: android.view.View) {
+                        if (v.tag === RELEASED) v.post { (v as WebView).destroy() }
+                    }
+                })
                 webViewClient = object : WebViewClient() {
+                    // Absturz des Anzeigeprozesses darf nicht die ganze App beenden
+                    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                        (view.parent as? android.view.ViewGroup)?.removeView(view)
+                        view.destroy()
+                        return true
+                    }
+
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val scheme = request.url.scheme ?: ""
                         if (scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel") {
@@ -372,13 +385,19 @@ private fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifi
             wv.settings.blockNetworkLoads = !allowRemote
             wv.settings.blockNetworkImage = !allowRemote
             val stamp = html.hashCode().toString() + "|" + allowRemote + "|" + darken
-            if (wv.tag != stamp) {
+            if (wv.tag !== RELEASED && wv.tag != stamp) {
                 wv.tag = stamp
                 wv.setBackgroundColor(if (darken) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
                 wv.loadDataWithBaseURL(null, if (darken) darkenHtml(html) else html, "text/html", "utf-8", null)
             }
         },
-        onRelease = { it.destroy() }
+        // Erst zerstören, wenn die WebView wirklich vom Fenster gelöst ist. Ein destroy() während der
+        // Zurück-Animation (noch angehängt) konnte das Zeichnen des ganzen Fensters stoppen: grauer Bildschirm.
+        onRelease = { wv ->
+            wv.tag = RELEASED
+            wv.stopLoading()
+            if (!wv.isAttachedToWindow) wv.destroy()
+        }
     )
 }
 
@@ -394,3 +413,5 @@ private fun darkenHtml(html: String): String {
     val i = html.indexOf("</head>", ignoreCase = true)
     return if (i >= 0) html.substring(0, i) + DARK_CSS + html.substring(i) else DARK_CSS + html
 }
+
+private val RELEASED = Any()
