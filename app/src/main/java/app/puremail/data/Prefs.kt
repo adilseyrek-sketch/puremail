@@ -56,6 +56,8 @@ class Prefs(ctx: Context) {
     val notifications = BoolPref(sp, "notifications", true)
     val notifAsked = BoolPref(sp, "notif_asked", false)
     val contactsAsked = BoolPref(sp, "contacts_asked", false)
+    /** Hinweis auf Xiaomi-Autostart wurde einmal gezeigt */
+    val autostartHinted = BoolPref(sp, "autostart_hinted", false)
 }
 
 /** Passwörter liegen verschlüsselt (Android Keystore, AES-256), nie in der Datenbank. */

@@ -151,6 +151,8 @@ class MailRepository(private val ctx: Context) {
     }
 
     /** Passwort bzw. gültiges Microsoft-Zugriffstoken (wird bei Bedarf erneuert). */
+    suspend fun secretFor(a: Account): String = secret(a)
+
     private suspend fun secret(a: Account): String {
         if (a.authType != "OAUTH_MS") return creds.get(a.id)
         return tokenLock.withLock {
@@ -168,8 +170,16 @@ class MailRepository(private val ctx: Context) {
         }
     }
 
+    /** Push für ein Konto ein-/ausschalten und den Push-Dienst anpassen. */
+    suspend fun setPush(id: Long, on: Boolean) {
+        db.accounts().setPush(id, on)
+        app.puremail.PushService.update(ctx)
+    }
+
     suspend fun removeAccount(id: Long) {
         withContext(io) { MailClient.disconnect(id) }
+        db.accounts().setPush(id, false)
+        app.puremail.PushService.update(ctx)
         db.messages().deleteForAccount(id)
         db.folders().deleteForAccount(id)
         db.accounts().delete(id)

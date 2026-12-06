@@ -32,7 +32,9 @@ data class Account(
     val appendSent: Boolean,
     val color: Int,
     @ColumnInfo(defaultValue = "PASSWORD")
-    val authType: String = "PASSWORD" // "PASSWORD" oder "OAUTH_MS"
+    val authType: String = "PASSWORD", // "PASSWORD" oder "OAUTH_MS"
+    @ColumnInfo(defaultValue = "0")
+    val push: Boolean = false // sofortige Benachrichtigung per IMAP IDLE
 )
 
 @Entity(tableName = "folders", primaryKeys = ["accountId", "path"])
@@ -102,6 +104,9 @@ interface AccountDao {
 
     @Update
     suspend fun update(account: Account)
+
+    @Query("UPDATE accounts SET push = :push WHERE id = :id")
+    suspend fun setPush(id: Long, push: Boolean)
 
     @Query("DELETE FROM accounts WHERE id = :id")
     suspend fun delete(id: Long)
@@ -199,7 +204,7 @@ interface VipDao {
 
 @Database(
     entities = [Account::class, FolderEntity::class, MessageEntity::class, AddressEntity::class, Vip::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -223,9 +228,15 @@ abstract class AppDb : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN push INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(ctx: Context): AppDb =
             Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "puremail.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

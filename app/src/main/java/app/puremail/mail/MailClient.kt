@@ -90,6 +90,18 @@ object MailClient {
         return p
     }
 
+    /**
+     * Eigene Verbindung für IMAP IDLE (nicht die gemeinsam genutzte): Der Lese-Timeout muss länger
+     * sein als die Pause zwischen zwei Lebenszeichen (9 Minuten), sonst bricht IDLE ab.
+     */
+    fun openIdleStore(a: Account, pw: String): Store {
+        val p = props(a.imapHost, a.imapPort, a.imapSecurity, "imap", a.authType == "OAUTH_MS")
+        p["mail.imap.timeout"] = (15 * 60_000).toString()
+        val store = Session.getInstance(p).getStore("imap")
+        store.connect(a.imapHost, a.imapPort, a.username, pw)
+        return store
+    }
+
     private fun openStore(a: Account, pw: String): Store {
         val session = Session.getInstance(props(a.imapHost, a.imapPort, a.imapSecurity, "imap", a.authType == "OAUTH_MS"))
         val store = session.getStore("imap")

@@ -35,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.puremail.data.MailRepository
+import kotlinx.coroutines.launch
 import app.puremail.mail.MicrosoftOAuth
 import app.puremail.ui.AddAccountScreen
 import app.puremail.ui.ComposeScreen
@@ -53,6 +54,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntent(intent)
         val repo = (application as PureMailApp).repo
+        // Push-Verbindungen (falls eingeschaltet) sicherstellen; der Dienst beendet sich ohne Push-Konten selbst
+        repo.scope.launch {
+            if (repo.db.accounts().allNow().any { it.push }) PushService.update(this@MainActivity)
+        }
         setContent {
             val dark = isAppDark(repo)
             // Statusleisten-Symbole passend zum gewählten Design (nicht nur zur Systemvorgabe)

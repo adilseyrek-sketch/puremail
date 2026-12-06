@@ -20,6 +20,7 @@ import javax.activation.CommandMap
 import javax.activation.MailcapCommandMap
 
 const val CHANNEL_MAIL = "mail"
+const val CHANNEL_PUSH = "push"
 
 class PureMailApp : Application() {
 
@@ -49,8 +50,12 @@ class PureMailApp : Application() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val ch = NotificationChannel(CHANNEL_MAIL, "Neue Nachrichten", NotificationManager.IMPORTANCE_DEFAULT)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_MAIL, "Neue Nachrichten", NotificationManager.IMPORTANCE_DEFAULT))
+            // Dauerhafte, stille Anzeige, solange Push-Verbindungen offen sind (von Android vorgeschrieben)
+            val push = NotificationChannel(CHANNEL_PUSH, "Push-Verbindung", NotificationManager.IMPORTANCE_MIN)
+            push.setShowBadge(false)
+            nm.createNotificationChannel(push)
         }
     }
 }
@@ -69,7 +74,7 @@ object SyncScheduler {
     }
 }
 
-/** Ruft regelmäßig die Posteingänge ab und meldet neue Nachrichten. Kein Push (IMAP IDLE) in Version 0.1. */
+/** Ruft regelmäßig die Posteingänge ab und meldet neue Nachrichten (Konten mit Push meldet PushService sofort). */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
@@ -90,27 +95,31 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 // Konto beim nächsten Lauf erneut versuchen
             }
         }
-        if (count > 0 && repo.prefs.notifications.flow.value) notifyNew(count, lastFrom, lastSubject)
+        if (count > 0 && repo.prefs.notifications.flow.value) {
+            Notifier.newMail(applicationContext, 1, count, lastFrom, lastSubject)
+        }
         return Result.success()
     }
+}
 
-    private fun notifyNew(count: Int, from: String, subject: String) {
-        val intent = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
+object Notifier {
+    fun newMail(ctx: Context, id: Int, count: Int, from: String, subject: String, account: String? = null) {
+        val intent = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
         val pi = android.app.PendingIntent.getActivity(
-            applicationContext, 0, intent,
+            ctx, id, intent,
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
         )
         val title = if (count == 1) from else "$count neue Nachrichten"
         val text = if (count == 1) subject else "Zuletzt von $from"
-        val n = NotificationCompat.Builder(applicationContext, CHANNEL_MAIL)
+        val b = NotificationCompat.Builder(ctx, CHANNEL_MAIL)
             .setSmallIcon(R.drawable.ic_stat_mail)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .build()
+        if (account != null) b.setSubText(account)
         try {
-            NotificationManagerCompat.from(applicationContext).notify(1, n)
+            NotificationManagerCompat.from(ctx).notify(id, b.build())
         } catch (e: SecurityException) {
             // POST_NOTIFICATIONS nicht erteilt
         }

@@ -2,6 +2,25 @@
 
 package app.puremail.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,6 +113,46 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     val darkMail = p.darkMail.flow.collectAsState().value
     val drawerLayout = p.drawerLayout.flow.collectAsState().value
     var excludeDialog by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    var autostartDialog by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        tick++ // Status nach Rückkehr aus den Systemeinstellungen neu prüfen
+        onPauseOrDispose { }
+    }
+    // Schritt 3: nur auf Xiaomi/Redmi/POCO – Autostart erlauben
+    val afterBattery = {
+        tick++
+        if (isXiaomi() && !p.autostartHinted.flow.value) autostartDialog = true
+    }
+    // Schritt 2: Akku-Optimierung für PUREMAIL ausschalten (Systemdialog)
+    val batteryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { afterBattery() }
+    val askBattery = {
+        if (!ignoresBatteryOptimizations(ctx)) {
+            try {
+                batteryLauncher.launch(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+                )
+            } catch (e: Exception) {
+                afterBattery()
+            }
+        } else {
+            afterBattery()
+        }
+    }
+    // Schritt 1: Benachrichtigungen erlauben (Android 13+)
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { askBattery() }
+    val pushToggle: (Long, Boolean) -> Unit = { id, on ->
+        scope.launch { repo.setPush(id, on) }
+        if (on) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                askBattery()
+            }
+        }
+    }
     val images = p.loadImages.flow.collectAsState().value
     val minutes = p.syncMinutes.flow.collectAsState().value
     val notif = p.notifications.flow.collectAsState().value
@@ -254,18 +313,62 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                         Icon(Icons.Filled.Delete, contentDescription = "Konto entfernen")
                     }
                 }
+                Row(
+                    Modifier.fillMaxWidth().clickable { pushToggle(a.id, !a.push) }
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sofort benachrichtigen (Push)", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (a.push) "Neue Mails erscheinen sofort." else "Aus: Abruf im eingestellten Abstand.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = a.push, onCheckedChange = { pushToggle(a.id, it) })
+                }
+            }
+            if (accounts.any { it.push }) {
+                PushStatus(tick)
             }
             TextButton(onClick = { nav.navigate("add") }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text("Konto hinzufügen")
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.8.0",
+                "PUREMAIL 0.9.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)
             )
         }
+    }
+
+    if (autostartDialog) {
+        AlertDialog(
+            onDismissRequest = { autostartDialog = false },
+            title = { Text("Autostart erlauben") },
+            text = {
+                Text(
+                    "Xiaomi beendet Apps im Hintergrund, auch wenn die Akku-Optimierung aus ist. " +
+                        "Damit Push zuverlässig läuft, schalte im nächsten Fenster „Autostart“ für PUREMAIL ein."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    autostartDialog = false
+                    p.autostartHinted.set(true)
+                    openAutostartSettings(ctx)
+                }) { Text("Zu den Einstellungen") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    autostartDialog = false
+                    p.autostartHinted.set(true)
+                }) { Text("Später") }
+            }
+        )
     }
 
     if (excludeDialog) {
@@ -321,4 +424,100 @@ private fun ExcludeLanguagesDialog(selected: Set<String>, onDone: (Set<String>) 
         confirmButton = { TextButton(onClick = { onDone(chosen) }) { Text("Übernehmen") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Abbrechen") } }
     )
+}
+
+fun isXiaomi(): Boolean {
+    val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+    return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")
+}
+
+fun ignoresBatteryOptimizations(ctx: Context): Boolean =
+    (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
+
+/** Öffnet die Autostart-Verwaltung von MIUI/HyperOS; sonst die App-Infos von PUREMAIL. */
+fun openAutostartSettings(ctx: Context) {
+    val candidates = listOf(
+        Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+        Intent().setClassName("com.miui.securitycenter", "com.miui.powercenter.PowerSettings"),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))
+    )
+    for (i in candidates) {
+        try {
+            ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (e: Exception) {
+            // nächste Möglichkeit
+        }
+    }
+}
+
+/** Zustand der Voraussetzungen für Push, mit Knöpfen zum Nachholen. */
+@Composable
+private fun PushStatus(tick: Int) {
+    val ctx = LocalContext.current
+    val notifOk = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    val batteryOk = remember(tick) { ignoresBatteryOptimizations(ctx) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("Voraussetzungen für Push", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        StatusLine("Benachrichtigungen erlaubt", notifOk) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        StatusLine("Akku-Optimierung aus", batteryOk) {
+            try {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Exception) {
+                ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        if (isXiaomi()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Autostart (Xiaomi): lässt sich nicht automatisch prüfen",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { openAutostartSettings(ctx) }) { Text("Öffnen") }
+            }
+        }
+        Text(
+            "Solange Push aktiv ist, zeigt Android eine stille Daueranzeige „PUREMAIL Push“. Sie lässt sich in den " +
+                "Benachrichtigungseinstellungen unter „Push-Verbindung“ ausblenden.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
+}
+
+@Composable
+private fun StatusLine(label: String, ok: Boolean, fix: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+            contentDescription = if (ok) "erfüllt" else "fehlt",
+            tint = if (ok) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.weight(1f).padding(start = 8.dp)
+        )
+        if (!ok) TextButton(onClick = fix) { Text("Erlauben") }
+    }
 }
