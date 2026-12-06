@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -200,7 +201,19 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                     try { ctx.startActivity(i) } catch (e: Exception) { }
                 }.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text(T.s(R.string.app_language), style = MaterialTheme.typography.bodyLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        T.s(R.string.app_language),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(start = 10.dp)
+                    )
+                }
                 Text(
                     java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.getDefault()).replaceFirstChar { it.uppercase() } +
                         " · " + T.s(R.string.app_language_sub),
@@ -401,7 +414,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.13.0",
+                "PUREMAIL 0.13.1",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

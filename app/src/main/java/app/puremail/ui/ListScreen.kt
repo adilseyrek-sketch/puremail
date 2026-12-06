@@ -33,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
@@ -218,7 +220,8 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Ordner scrollen; „Konto hinzufügen“ und „Einstellungen“ stehen fest darunter
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     BrandHeader(
                         when (accounts.size) {
                             1 -> accounts.first().email
@@ -363,22 +366,33 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         }
                     }
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Spacer(Modifier.height(8.dp))
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(vertical = 8.dp)
+                ) {
                     NavigationDrawerItem(
+                        icon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
                         label = { Text(T.s(R.string.add_account)) },
                         selected = false,
                         onClick = {
                             scope.launch { drawer.close() }
                             nav.navigate("add")
-                        }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
                     NavigationDrawerItem(
+                        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                         label = { Text(T.s(R.string.settings)) },
                         selected = false,
                         onClick = {
                             scope.launch { drawer.close() }
                             nav.navigate("settings")
-                        }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     )
                 }
             }
