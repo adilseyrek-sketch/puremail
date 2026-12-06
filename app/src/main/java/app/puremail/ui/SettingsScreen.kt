@@ -118,6 +118,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
     val darkMail = p.darkMail.flow.collectAsState().value
     val drawerLayout = p.drawerLayout.flow.collectAsState().value
     var excludeDialog by remember { mutableStateOf(false) }
+    var langDialog by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     var autostartDialog by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
@@ -193,12 +194,11 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             Column(
                 Modifier.fillMaxWidth().clickable {
-                    val i = if (Build.VERSION.SDK_INT >= 33) {
-                        Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:" + ctx.packageName))
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        langDialog = true
                     } else {
-                        Intent(Settings.ACTION_LOCALE_SETTINGS)
+                        try { ctx.startActivity(Intent(Settings.ACTION_LOCALE_SETTINGS)) } catch (e: Exception) { }
                     }
-                    try { ctx.startActivity(i) } catch (e: Exception) { }
                 }.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -215,8 +215,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                     )
                 }
                 Text(
-                    java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.getDefault()).replaceFirstChar { it.uppercase() } +
-                        " · " + T.s(R.string.app_language_sub),
+                    currentAppLanguageLabel() + " · " + T.s(R.string.app_language_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -414,7 +413,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text(
-                "PUREMAIL 0.13.1",
+                "PUREMAIL 0.13.2",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)
@@ -479,6 +478,10 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 }) { Text(T.s(R.string.later)) }
             }
         )
+    }
+
+    if (langDialog && Build.VERSION.SDK_INT >= 33) {
+        AppLanguageDialog(onDismiss = { langDialog = false })
     }
 
     if (excludeDialog) {
@@ -641,5 +644,61 @@ private fun SignatureField(label: String, pref: app.puremail.data.StrPref) {
         minLines = 3,
         placeholder = { Text(T.s(R.string.sig_placeholder)) },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+    )
+}
+
+/** Die sechs Sprachen der App, jeweils in ihrer eigenen Schreibweise; "" = wie System. */
+private val APP_LANGUAGES = listOf(
+    "en" to "English",
+    "de" to "Deutsch",
+    "tr" to "Türkçe",
+    "es" to "Español",
+    "fr" to "Français",
+    "ru" to "Русский"
+)
+
+private fun selectedAppLanguage(): String {
+    if (Build.VERSION.SDK_INT < 33) return ""
+    val lm = T.app.getSystemService(android.app.LocaleManager::class.java)
+    return lm.applicationLocales.get(0)?.language ?: ""
+}
+
+private fun currentAppLanguageLabel(): String {
+    val sel = selectedAppLanguage()
+    return APP_LANGUAGES.firstOrNull { it.first == sel }?.second ?: T.s(R.string.theme_system)
+}
+
+/** Eigene Sprachauswahl (Android 13+): nur die sechs Sprachen, ohne Ländervarianten. */
+@Composable
+private fun AppLanguageDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val current = remember { selectedAppLanguage() }
+    fun choose(tag: String) {
+        onDismiss()
+        if (Build.VERSION.SDK_INT >= 33) {
+            val lm = ctx.getSystemService(android.app.LocaleManager::class.java)
+            lm.applicationLocales = if (tag.isEmpty()) android.os.LocaleList.getEmptyLocaleList() else android.os.LocaleList.forLanguageTags(tag)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Language, contentDescription = null) },
+        title = { Text(T.s(R.string.app_language)) },
+        text = {
+            Column {
+                val options = listOf("" to T.s(R.string.theme_system)) + APP_LANGUAGES
+                for ((tag, label) in options) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { choose(tag) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = current == tag, onClick = { choose(tag) })
+                        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(T.s(R.string.cancel)) } }
     )
 }
