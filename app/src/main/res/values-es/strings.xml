@@ -219,6 +219,12 @@
     <string name="crash_report_found">PUREMAIL se ha cerrado inesperadamente. Se ha guardado un informe de error.</string>
     <string name="crash_report_share">Compartir informe de error</string>
     <string name="crash_report_delete">Eliminar informe</string>
+    <string name="search_server">Buscar en el servidor</string>
+    <string name="searching_server">Buscando en el servidor…</string>
+    <string name="no_results_device">Sin resultados en este dispositivo</string>
+    <string name="no_server_results">Tampoco hay resultados en el servidor</string>
+    <string name="server_search_failed">Error en la búsqueda en el servidor: %1$s</string>
+    <string name="not_spam">No es spam: mover a la bandeja de entrada</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d mensaje nuevo</item>
         <item quantity="other">%1$d mensajes nuevos</item>

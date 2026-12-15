@@ -267,14 +267,26 @@ class MailRepository(private val ctx: Context) {
         val r = withContext(io) { MailClient.fetchBody(a, pw, m.folder, m.uid) }
         db.messages().setBody(
             id,
-            r.text,
-            r.html,
+            r.text.take(MAX_TEXT),
+            r.html?.let { limitHtml(it) },
             AttachmentJson.encode(r.attachments),
             r.attachments.isNotEmpty(),
             r.messageId,
             r.references
         )
         return db.messages().get(id)
+    }
+
+    /**
+     * Android liest eine Datenbankzeile nur bis etwa 2 MB; größere Mails ließen sich nicht mehr öffnen
+     * und belegten viel Speicher. Fast immer stammt die Größe von direkt eingebetteten Bildern
+     * (data:-Adressen); die werden bei sehr großen Mails entfernt, erst danach wird notfalls gekürzt.
+     */
+    private fun limitHtml(html: String): String {
+        if (html.length <= 400_000) return html
+        val stripped = DATA_URI.replace(html) { mr -> mr.groupValues[1] + "=" + mr.groupValues[2] + mr.groupValues[2] }
+            .replace(CSS_DATA_URI, "url()")
+        return stripped.take(MAX_HTML)
     }
 
     fun setSeen(m: MessageEntity, seen: Boolean) {
@@ -325,6 +337,49 @@ class MailRepository(private val ctx: Context) {
                     MailClient.deleteMany(a, secret(a), key.second, group.map { it.uid }, trash)
                 } catch (e: Exception) {
                     // abgelehnte Nachrichten erscheinen beim nächsten Abruf wieder
+                }
+            }
+        }
+    }
+
+    /**
+     * Suche auf dem Server; Treffer, die noch nicht auf dem Gerät sind, werden gespeichert.
+     * accountId null: Posteingänge aller Konten. Liefert die IDs aller Treffer.
+     */
+    suspend fun searchServer(accountId: Long?, folder: String, q: String): List<Long> {
+        val accs = if (accountId == null) db.accounts().allNow() else listOfNotNull(db.accounts().get(accountId))
+        val ids = ArrayList<Long>()
+        var firstError: Exception? = null
+        var anyOk = false
+        for (a in accs) {
+            try {
+                val pw = secret(a)
+                val found = withContext(io) { MailClient.search(a, pw, folder, q) }
+                db.messages().insertAll(found)
+                for (m in found) db.messages().idFor(a.id, folder, m.uid)?.let { ids.add(it) }
+                anyOk = true
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e
+            }
+        }
+        val err = firstError
+        if (!anyOk && err != null) throw err
+        return ids
+    }
+
+    /** „Kein Spam“: Nachrichten in den Posteingang ihres Kontos verschieben. */
+    fun moveToInbox(list: List<MessageEntity>) {
+        scope.launch {
+            for (m in list) db.messages().delete(m.id)
+            for ((key, group) in list.groupBy { Pair(it.accountId, it.folder) }) {
+                try {
+                    val a = db.accounts().get(key.first) ?: continue
+                    val inbox = db.folders().forAccountNow(a.id).firstOrNull { it.role == "INBOX" }?.path ?: "INBOX"
+                    MailClient.moveMany(a, secret(a), key.second, group.map { it.uid }, inbox)
+                    // verschobene Mails gleich im Posteingang anzeigen
+                    syncFolder(a.id, inbox, 100)
+                } catch (e: Exception) {
+                    // abgelehnte Nachrichten erscheinen beim nächsten Abruf wieder im Spam-Ordner
                 }
             }
         }
@@ -477,3 +532,8 @@ class MailRepository(private val ctx: Context) {
         return out
     }
 }
+
+private const val MAX_TEXT = 300_000
+private const val MAX_HTML = 900_000
+private val DATA_URI = Regex("""(src|href)\s*=\s*(["'])data:[^"']{2000,}\2""", RegexOption.IGNORE_CASE)
+private val CSS_DATA_URI = Regex("""url\(\s*["']?data:[^)]{2000,}\)""", RegexOption.IGNORE_CASE)

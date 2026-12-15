@@ -414,7 +414,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             // Absturzbericht (nur sichtbar, wenn einer vorliegt)
             val crashCtx = LocalContext.current
-            var crashText by remember { mutableStateOf(app.puremail.CrashLog.read(crashCtx)) }
+            var crashText by remember { mutableStateOf(app.puremail.CrashLog.report(crashCtx)) }
             val report = crashText
             if (report != null) {
                 Text(
@@ -438,7 +438,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 }
             }
             Text(
-                "PUREMAIL 0.14.2",
+                "PUREMAIL 0.15.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

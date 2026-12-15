@@ -6,6 +6,9 @@ import app.puremail.R
 import app.puremail.T
 import app.puremail.folderLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.MoveToInbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -200,9 +203,21 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         }
     }
 
+    // Suche auf dem Server: Treffer-IDs; zurückgesetzt bei neuer Eingabe oder anderem Ordner
+    val serverHits = remember { mutableStateListOf<Long>() }
+    var serverState by remember { mutableStateOf(0) } // 0 bereit, 1 sucht, 2 fertig
+    var serverError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(query, sel) {
+        serverHits.clear()
+        serverState = 0
+        serverError = null
+    }
+
     val vipSet = vips.map { it.address }.toSet()
     val expandedSet = expanded.toSet()
+    val hitSet = serverHits.toSet()
     val filtered = if (query.isBlank()) msgs else msgs.filter {
+        hitSet.contains(it.id) ||
         it.subject.contains(query, ignoreCase = true) ||
             it.fromName.contains(query, ignoreCase = true) ||
             it.fromAddr.contains(query, ignoreCase = true)
@@ -495,6 +510,14 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                     contentDescription = T.s(if (anyUnflagged) R.string.star else R.string.unstar)
                                 )
                             }
+                            if (currentRole == "SPAM") {
+                                IconButton(onClick = {
+                                    repo.moveToInbox(pickedMsgs)
+                                    picked.clear()
+                                }) {
+                                    Icon(Icons.Filled.MoveToInbox, contentDescription = T.s(R.string.not_spam))
+                                }
+                            }
                             IconButton(onClick = { confirmBulkDelete = true }) {
                                 Icon(Icons.Filled.Delete, contentDescription = T.s(R.string.delete))
                             }
@@ -567,7 +590,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                         item {
                             EmptyState(
                                 if (refreshing) T.s(R.string.loading)
-                                else if (query.isNotBlank()) T.s(R.string.no_results)
+                                else if (query.isNotBlank()) T.s(R.string.no_results_device)
                                 else T.s(R.string.no_messages)
                             )
                         }
@@ -610,6 +633,61 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 onToggleFlag = { repo.toggleFlag(r.m) },
                                 onDelete = { repo.delete(r.m) }
                             )
+                        }
+                    }
+                    if (searching && query.isNotBlank()) {
+                        item {
+                            Column(
+                                Modifier.fillMaxWidth().padding(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                if (serverState == 1) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(T.s(R.string.searching_server))
+                                    }
+                                } else {
+                                    if (serverState == 2 && serverHits.isEmpty()) {
+                                        Text(
+                                            T.s(R.string.no_server_results),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(8.dp)
+                                        )
+                                    }
+                                    val err = serverError
+                                    if (err != null) {
+                                        Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+                                    }
+                                    TextButton(onClick = {
+                                        val s = sel ?: return@TextButton
+                                        val q = query.trim()
+                                        serverState = 1
+                                        serverError = null
+                                        scope.launch {
+                                            try {
+                                                val ids = repo.searchServer(s.accountId, s.folder, q)
+                                                if (query.trim() == q) {
+                                                    serverHits.clear()
+                                                    serverHits.addAll(ids)
+                                                    serverState = 2
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                if (query.trim() == q) {
+                                                    serverError = T.s(R.string.server_search_failed, app.puremail.friendly(e))
+                                                    serverState = 0
+                                                }
+                                            }
+                                        }
+                                    }) {
+                                        Icon(Icons.Filled.CloudQueue, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(T.s(R.string.search_server))
+                                    }
+                                }
+                            }
                         }
                     }
                     if (rows.isNotEmpty() && !searching) {

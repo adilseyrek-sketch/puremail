@@ -219,6 +219,12 @@
     <string name="crash_report_found">PUREMAIL crashed. A crash report has been saved.</string>
     <string name="crash_report_share">Share crash report</string>
     <string name="crash_report_delete">Delete report</string>
+    <string name="search_server">Search on server</string>
+    <string name="searching_server">Searching on server…</string>
+    <string name="no_results_device">No results on this device</string>
+    <string name="no_server_results">No results on the server either</string>
+    <string name="server_search_failed">Server search failed: %1$s</string>
+    <string name="not_spam">Not spam – move to inbox</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d new message</item>
         <item quantity="other">%1$d new messages</item>

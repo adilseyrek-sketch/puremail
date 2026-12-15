@@ -219,6 +219,12 @@
     <string name="crash_report_found">PUREMAIL çöktü. Bir çökme raporu kaydedildi.</string>
     <string name="crash_report_share">Çökme raporunu paylaş</string>
     <string name="crash_report_delete">Raporu sil</string>
+    <string name="search_server">Sunucuda ara</string>
+    <string name="searching_server">Sunucuda aranıyor…</string>
+    <string name="no_results_device">Bu cihazda sonuç yok</string>
+    <string name="no_server_results">Sunucuda da sonuç bulunamadı</string>
+    <string name="server_search_failed">Sunucuda arama başarısız: %1$s</string>
+    <string name="not_spam">Spam değil – gelen kutusuna taşı</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d yeni ileti</item>
         <item quantity="other">%1$d yeni ileti</item>

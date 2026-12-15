@@ -219,6 +219,12 @@
     <string name="crash_report_found">PUREMAIL ist abgestürzt. Ein Absturzbericht wurde gespeichert.</string>
     <string name="crash_report_share">Absturzbericht teilen</string>
     <string name="crash_report_delete">Bericht löschen</string>
+    <string name="search_server">Auf dem Server suchen</string>
+    <string name="searching_server">Suche auf dem Server …</string>
+    <string name="no_results_device">Keine Treffer auf dem Gerät</string>
+    <string name="no_server_results">Auch auf dem Server nichts gefunden</string>
+    <string name="server_search_failed">Suche auf dem Server fehlgeschlagen: %1$s</string>
+    <string name="not_spam">Kein Spam – in den Posteingang</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d neue Nachricht</item>
         <item quantity="other">%1$d neue Nachrichten</item>

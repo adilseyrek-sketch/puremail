@@ -491,6 +491,71 @@ object MailClient {
         }
     }
 
+    /**
+     * Suche auf dem Server in Betreff, Absender, Empfänger und Text. Liefert die neuesten Treffer
+     * (höchstens [limit]) mit denselben Listendaten wie der normale Abruf.
+     */
+    fun search(a: Account, pw: String, path: String, q: String, limit: Int = 100): List<MessageEntity> {
+        return withFolder(a, pw, path, Folder.READ_ONLY) { folder ->
+            val term = javax.mail.search.OrTerm(
+                arrayOf(
+                    javax.mail.search.SubjectTerm(q),
+                    javax.mail.search.FromStringTerm(q),
+                    javax.mail.search.RecipientStringTerm(Message.RecipientType.TO, q),
+                    javax.mail.search.BodyTerm(q)
+                )
+            )
+            val found = folder.search(term)
+            if (found.isEmpty()) {
+                emptyList()
+            } else {
+                val hits = found.sortedBy { it.messageNumber }.takeLast(limit).toTypedArray()
+                val fp = FetchProfile()
+                fp.add(UIDFolder.FetchProfileItem.UID)
+                fp.add(FetchProfile.Item.FLAGS)
+                fp.add(FetchProfile.Item.ENVELOPE)
+                fp.add(FetchProfile.Item.CONTENT_INFO)
+                folder.fetch(hits, fp)
+                hits.mapNotNull { m ->
+                    try {
+                        toEntity(a, path, folder.getUID(m), m)
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            }
+        }
+    }
+
+    /** Mehrere Nachrichten in einen anderen Ordner verschieben (MOVE, sonst kopieren und entfernen). */
+    fun moveMany(a: Account, pw: String, path: String, uids: List<Long>, destPath: String) {
+        if (uids.isEmpty()) return
+        withStore(a, pw) { store ->
+            val folder = store.getFolder(path) as IMAPFolder
+            folder.open(Folder.READ_WRITE)
+            try {
+                val msgs = folder.getMessagesByUID(uids.toLongArray()).filterNotNull().toTypedArray()
+                if (msgs.isNotEmpty()) {
+                    val dest = store.getFolder(destPath)
+                    val canMove = try {
+                        (store as com.sun.mail.imap.IMAPStore).hasCapability("MOVE")
+                    } catch (e: Exception) {
+                        false
+                    }
+                    if (canMove) {
+                        folder.moveMessages(msgs, dest)
+                    } else {
+                        folder.copyMessages(msgs, dest)
+                        folder.setFlags(msgs, Flags(Flags.Flag.DELETED), true)
+                        folder.expunge()
+                    }
+                }
+            } finally {
+                try { folder.close(false) } catch (e: Exception) { }
+            }
+        }
+    }
+
     /** Mehrere Nachrichten eines Ordners auf einmal löschen (in den Papierkorb kopieren, dann entfernen). */
     fun deleteMany(a: Account, pw: String, path: String, uids: List<Long>, trashPath: String?) {
         if (uids.isEmpty()) return

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -81,6 +82,8 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
     var trBusy by remember { mutableStateOf(false) }
     var showOriginal by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    // Ordnerrolle der Mail (für „Kein Spam“)
+    var folderRole by remember { mutableStateOf<String?>(null) }
 
     val loadImagesPref = repo.prefs.loadImages.flow.collectAsState().value
     val autoTranslate = repo.prefs.autoTranslate.flow.collectAsState().value
@@ -161,6 +164,19 @@ fun MessageScreen(repo: MailRepository, nav: NavHostController, id: Long) {
                 },
                 actions = {
                     if (m != null) {
+                        LaunchedEffect(m.id) {
+                            folderRole = try {
+                                repo.db.folders().forAccountNow(m.accountId).firstOrNull { it.path == m.folder }?.role
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
+                        if (folderRole == "SPAM") {
+                            IconButton(onClick = {
+                                repo.moveToInbox(listOf(m))
+                                nav.popBackStack()
+                            }) { Icon(Icons.Filled.MoveToInbox, contentDescription = T.s(R.string.not_spam)) }
+                        }
                         IconButton(onClick = { nav.navigate("compose?mode=reply&msgId=" + m.id) }) {
                             Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = T.s(R.string.reply))
                         }
