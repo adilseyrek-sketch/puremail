@@ -216,6 +216,9 @@
     <string name="select_all">Seleccionar todo</string>
     <string name="deselect_all">Deseleccionar todo</string>
     <string name="delete_hint">Los mensajes se mueven a la papelera.</string>
+    <string name="crash_report_found">PUREMAIL se ha cerrado inesperadamente. Se ha guardado un informe de error.</string>
+    <string name="crash_report_share">Compartir informe de error</string>
+    <string name="crash_report_delete">Eliminar informe</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d mensaje nuevo</item>
         <item quantity="other">%1$d mensajes nuevos</item>

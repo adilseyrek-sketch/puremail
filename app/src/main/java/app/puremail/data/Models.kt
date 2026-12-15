@@ -127,12 +127,20 @@ interface FolderDao {
     suspend fun insertAll(list: List<FolderEntity>)
 }
 
+/**
+ * Spalten für Listen: alles außer den Mailtexten und der Anhangliste. Die Texte werden nur beim
+ * Öffnen einer Mail gelesen. Mit SELECT * lud jede Listenaktualisierung (jede neue Mail, jedes
+ * Vorabladen) alle gespeicherten Texte des Ordners bzw. aller Posteingänge in den Speicher.
+ */
+const val LIST_COLUMNS = "id, accountId, folder, uid, subject, fromName, fromAddr, toText, date, seen, flagged, " +
+    "hasAttachments, NULL AS bodyText, NULL AS bodyHtml, NULL AS attachmentsJson, messageIdHeader, referencesHeader"
+
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages WHERE accountId = :accountId AND folder = :folder ORDER BY date DESC")
+    @Query("SELECT " + LIST_COLUMNS + " FROM messages WHERE accountId = :accountId AND folder = :folder ORDER BY date DESC")
     fun forFolder(accountId: Long, folder: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE folder = 'INBOX' ORDER BY date DESC")
+    @Query("SELECT " + LIST_COLUMNS + " FROM messages WHERE folder = 'INBOX' ORDER BY date DESC")
     fun allInboxes(): Flow<List<MessageEntity>>
 
     @Query("SELECT accountId AS accountId, folder AS folder, COUNT(*) AS n FROM messages WHERE seen = 0 GROUP BY accountId, folder")

@@ -412,8 +412,33 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 Text(T.s(R.string.add_account))
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            // Absturzbericht (nur sichtbar, wenn einer vorliegt)
+            val crashCtx = LocalContext.current
+            var crashText by remember { mutableStateOf(app.puremail.CrashLog.read(crashCtx)) }
+            val report = crashText
+            if (report != null) {
+                Text(
+                    T.s(R.string.crash_report_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "PUREMAIL crash report")
+                            putExtra(Intent.EXTRA_TEXT, report)
+                        }
+                        crashCtx.startActivity(Intent.createChooser(send, T.s(R.string.crash_report_share)))
+                    }) { Text(T.s(R.string.crash_report_share)) }
+                    TextButton(onClick = {
+                        app.puremail.CrashLog.clear(crashCtx)
+                        crashText = null
+                    }) { Text(T.s(R.string.crash_report_delete)) }
+                }
+            }
             Text(
-                "PUREMAIL 0.14.1",
+                "PUREMAIL 0.14.2",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

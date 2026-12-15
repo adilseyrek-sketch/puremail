@@ -216,6 +216,9 @@
     <string name="select_all">Tümünü seç</string>
     <string name="deselect_all">Seçimi kaldır</string>
     <string name="delete_hint">İletiler çöp kutusuna taşınır.</string>
+    <string name="crash_report_found">PUREMAIL çöktü. Bir çökme raporu kaydedildi.</string>
+    <string name="crash_report_share">Çökme raporunu paylaş</string>
+    <string name="crash_report_delete">Raporu sil</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d yeni ileti</item>
         <item quantity="other">%1$d yeni ileti</item>

@@ -216,6 +216,9 @@
     <string name="select_all">Select all</string>
     <string name="deselect_all">Deselect all</string>
     <string name="delete_hint">The messages are moved to the trash.</string>
+    <string name="crash_report_found">PUREMAIL crashed. A crash report has been saved.</string>
+    <string name="crash_report_share">Share crash report</string>
+    <string name="crash_report_delete">Delete report</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d new message</item>
         <item quantity="other">%1$d new messages</item>

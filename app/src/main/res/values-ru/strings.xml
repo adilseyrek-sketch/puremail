@@ -216,6 +216,9 @@
     <string name="select_all">Выбрать все</string>
     <string name="deselect_all">Снять выделение</string>
     <string name="delete_hint">Сообщения будут перемещены в корзину.</string>
+    <string name="crash_report_found">PUREMAIL аварийно завершилась. Отчёт о сбое сохранён.</string>
+    <string name="crash_report_share">Поделиться отчётом о сбое</string>
+    <string name="crash_report_delete">Удалить отчёт</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d новое сообщение</item>
         <item quantity="few">%1$d новых сообщения</item>

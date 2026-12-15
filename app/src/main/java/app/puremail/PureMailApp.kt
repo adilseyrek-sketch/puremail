@@ -28,6 +28,7 @@ class PureMailApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         T.app = this
         initMailcap()
         createChannel()
