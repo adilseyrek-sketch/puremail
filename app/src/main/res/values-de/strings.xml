@@ -92,8 +92,8 @@
     <string name="remove_attachment">Anhang entfernen</string>
     <string name="undo_translation">Übersetzung rückgängig machen</string>
     <string name="write_message">Nachricht schreiben …</string>
-    <string name="discard_title">Nachricht verwerfen?</string>
-    <string name="discard_text">Entwürfe werden in dieser Version nicht gespeichert.</string>
+    <string name="discard_title">Nachricht nicht gesendet</string>
+    <string name="discard_text">Als Entwurf speichern oder verwerfen?</string>
     <string name="discard">Verwerfen</string>
     <string name="keep_editing">Weiter bearbeiten</string>
     <string name="important_senders">Wichtige Absender</string>
@@ -248,6 +248,12 @@
     <string name="quote_include_forward">Weitergeleitete Nachricht mitsenden</string>
     <string name="quote_show">Anzeigen</string>
     <string name="quote_hide">Ausblenden</string>
+    <string name="save_draft">Als Entwurf speichern</string>
+    <string name="draft_saved">Entwurf gespeichert</string>
+    <string name="draft_save_failed">Entwurf konnte nicht gespeichert werden: %1$s</string>
+    <string name="draft">Entwurf</string>
+    <string name="recent_searches">Letzte Suchen</string>
+    <string name="remove_search">Suchbegriff entfernen</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d neue Nachricht</item>
         <item quantity="other">%1$d neue Nachrichten</item>

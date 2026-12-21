@@ -73,6 +73,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
@@ -163,6 +164,13 @@ fun ComposeScreen(
     var showQuote by remember { mutableStateOf(false) }
     var sig by remember { mutableStateOf("") }
     var linkDialog by remember { mutableStateOf(false) }
+    // Entwurf: Kennung aller Fassungen, Orte gespeicherter Fassungen auf dem Server
+    var draftKey by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var draftRefs by remember { mutableStateOf<List<MailRepository.DraftRef>>(emptyList()) }
+    var draftAccountId by rememberSaveable { mutableStateOf(-1L) }
+    var savingDraft by remember { mutableStateOf(false) }
+    var initialEditorText by rememberSaveable { mutableStateOf("") }
+    var initialAttachments by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var attachments by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var inReplyTo by rememberSaveable { mutableStateOf<String?>(null) }
     var references by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,6 +208,46 @@ fun ComposeScreen(
         prefilled = true
         if (mode == "new" || msgId < 0) {
             showCc = false
+            prefillDone = true
+            return@LaunchedEffect
+        }
+        if (mode == "draft") {
+            try {
+                val d = repo.loadDraft(msgId)
+                if (d != null) {
+                    val m = d.message
+                    val h = d.headers
+                    accountId = m.accountId
+                    subject = m.subject
+                    to = h?.to ?: m.toText
+                    cc = h?.cc ?: ""
+                    bcc = h?.bcc ?: ""
+                    showCc = cc.isNotBlank() || bcc.isNotBlank()
+                    inReplyTo = h?.inReplyTo
+                    references = h?.references
+                    h?.key?.let { draftKey = it }
+                    attachments = d.attachments.map { it.toString() }
+                    draftRefs = listOf(MailRepository.DraftRef(m.accountId, m.folder, m.uid))
+                    draftAccountId = m.accountId
+                    // eigener Text in den Editor; Signatur und Zitat stehen getrennt
+                    val html = m.bodyHtml
+                    if (!html.isNullOrBlank()) {
+                        val doc = Jsoup.parse(html)
+                        val own = doc.selectFirst("div.pm-body")
+                        editor.setHtml(own?.html() ?: doc.body().html())
+                    } else {
+                        editor.setText(m.bodyText ?: "")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = friendly(e)
+            }
+            initialTo = to
+            initialSubject = subject
+            initialEditorText = editor.annotatedString.text
+            initialAttachments = attachments
             prefillDone = true
             return@LaunchedEffect
         }
@@ -242,9 +290,18 @@ fun ComposeScreen(
         quoteLoaded = true
         try {
             val m = repo.loadBody(msgId) ?: return@LaunchedEffect
-            val q = buildQuote(m, mode == "forward")
-            quoteHtml = q.first
-            quotePlain = q.second
+            if (mode == "draft") {
+                // Zitat eines in PUREMAIL gespeicherten Entwurfs wiederherstellen
+                val q = m.bodyHtml?.let { Jsoup.parse(it).selectFirst("div.pm-quote") }
+                if (q != null) {
+                    quoteHtml = q.html()
+                    quotePlain = "\n\n" + htmlToText(q.html())
+                }
+            } else {
+                val q = buildQuote(m, mode == "forward")
+                quoteHtml = q.first
+                quotePlain = q.second
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -274,7 +331,8 @@ fun ComposeScreen(
     }
 
     // Nur nachfragen, wenn wirklich etwas geändert wurde (vorbelegter Text und Signatur zählen nicht)
-    val dirty = editor.annotatedString.text.isNotBlank() || to != initialTo || subject != initialSubject || attachments.isNotEmpty()
+    val dirty = editor.annotatedString.text != initialEditorText || to != initialTo || subject != initialSubject ||
+        attachments != initialAttachments
     BackHandler(enabled = dirty && !sending) { showDiscard = true }
 
     fun displayName(uriString: String): String {
@@ -312,6 +370,9 @@ fun ComposeScreen(
                     )
                 )
                 Toast.makeText(ctx, T.s(R.string.sent_toast), Toast.LENGTH_SHORT).show()
+                if (draftRefs.isNotEmpty() || draftAccountId > 0) {
+                    repo.discardDraftLater(draftRefs, draftKey, if (draftAccountId > 0) draftAccountId else null)
+                }
                 nav.popBackStack()
             } catch (e: CancellationException) {
                 throw e
@@ -319,6 +380,42 @@ fun ComposeScreen(
                 error = friendly(e)
             } finally {
                 sending = false
+            }
+        }
+    }
+
+    fun currentDraft(): Draft = composeOutgoing(
+        to, cc, bcc, subject, editor.toHtml(), editor.toText(), sig,
+        if (includeQuote) quoteHtml else "", if (includeQuote) quotePlain else "",
+        inReplyTo, references, attachments.map { Uri.parse(it) }
+    )
+
+    /** Als Entwurf im Entwürfe-Ordner speichern; [then] läuft nach Erfolg. */
+    fun saveDraft(then: () -> Unit = {}) {
+        val acc = accounts.firstOrNull { it.id == accountId } ?: accounts.firstOrNull()
+        if (acc == null) {
+            error = T.s(R.string.err_no_account)
+            return
+        }
+        error = null
+        savingDraft = true
+        scope.launch {
+            try {
+                val ref = repo.saveDraft(acc.id, currentDraft(), draftKey, draftRefs)
+                draftRefs = listOfNotNull(ref)
+                draftAccountId = acc.id
+                initialEditorText = editor.annotatedString.text
+                initialTo = to
+                initialSubject = subject
+                initialAttachments = attachments
+                Toast.makeText(ctx, T.s(R.string.draft_saved), Toast.LENGTH_SHORT).show()
+                then()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = T.s(R.string.draft_save_failed, friendly(e))
+            } finally {
+                savingDraft = false
             }
         }
     }
@@ -357,6 +454,7 @@ fun ComposeScreen(
         "reply" -> T.s(R.string.reply)
         "replyall" -> T.s(R.string.reply_all)
         "forward" -> T.s(R.string.forward)
+        "draft" -> T.s(R.string.draft)
         else -> T.s(R.string.new_message)
     }
     val fieldFocus: (String) -> Unit = { focus = it }
@@ -378,6 +476,9 @@ fun ComposeScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { saveDraft() }, enabled = !savingDraft && !sending) {
+                        Icon(Icons.Filled.Save, contentDescription = T.s(R.string.save_draft))
+                    }
                     IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
                         Icon(Icons.Filled.AttachFile, contentDescription = T.s(R.string.add_attachment))
                     }
@@ -412,7 +513,7 @@ fun ComposeScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            if (sending || trBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (sending || trBusy || savingDraft) LinearProgressIndicator(Modifier.fillMaxWidth())
             val err = error
             if (err != null) {
                 Text(
@@ -609,11 +710,17 @@ fun ComposeScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showDiscard = false
-                    nav.popBackStack()
-                }) { Text(T.s(R.string.discard)) }
+                    saveDraft { nav.popBackStack() }
+                }) { Text(T.s(R.string.save_draft)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscard = false }) { Text(T.s(R.string.keep_editing)) }
+                Row {
+                    TextButton(onClick = { showDiscard = false }) { Text(T.s(R.string.keep_editing)) }
+                    TextButton(onClick = {
+                        showDiscard = false
+                        nav.popBackStack()
+                    }) { Text(T.s(R.string.discard)) }
+                }
             }
         )
     }
@@ -794,9 +901,10 @@ private fun composeOutgoing(
     inReplyTo: String?, references: String?, attachments: List<Uri>
 ): Draft {
     val sigHtml = if (sig.isBlank()) "" else
-        "<p style=\"margin:0\"><br>" + esc(sig.trim()).replace("\n", "<br>") + "</p>"
+        "<div class=\"pm-sig\"><p style=\"margin:0\"><br>" + esc(sig.trim()).replace("\n", "<br>") + "</p></div>"
+    val quote = if (quoteHtml.isBlank()) "" else "<div class=\"pm-quote\">" + quoteHtml + "</div>"
     val html = "<html><head><meta charset=\"UTF-8\"></head><body>" +
-        mailHtml(userHtml) + sigHtml + quoteHtml + "</body></html>"
+        "<div class=\"pm-body\">" + mailHtml(userHtml) + "</div>" + sigHtml + quote + "</body></html>"
     val text = userText.trimEnd() + sig + quotePlain
     return Draft(to, cc, bcc, subject, text, inReplyTo, references, attachments, html)
 }

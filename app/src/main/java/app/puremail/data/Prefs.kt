@@ -59,6 +59,8 @@ class Prefs(ctx: Context) {
     /** Signatur: "none" = keine, "master" = eine für alle Konten, "account" = je Konto eigene */
     val signatureMode = StrPref(sp, "signature_mode", "none")
     val masterSignature = StrPref(sp, "signature_master", "")
+    /** Letzte Suchbegriffe, neueste zuerst, durch Zeilenumbruch getrennt (höchstens 5). */
+    val recentSearches = StrPref(sp, "recent_searches", "")
     private val sigFlows = HashMap<Long, StrPref>()
     fun accountSignature(id: Long): StrPref = synchronized(sigFlows) {
         sigFlows.getOrPut(id) { StrPref(sp, "signature_acc_$id", "") }

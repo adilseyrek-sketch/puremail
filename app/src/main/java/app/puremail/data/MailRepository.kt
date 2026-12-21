@@ -463,6 +463,89 @@ class MailRepository(private val ctx: Context) {
         }
     }
 
+    // ------------------------------------------------------------ Entwürfe
+
+    /** Ort eines gespeicherten Entwurfs auf dem Server. */
+    data class DraftRef(val accountId: Long, val path: String, val uid: Long)
+
+    private suspend fun draftsPath(accountId: Long): String =
+        db.folders().forAccountNow(accountId).firstOrNull { it.role == "DRAFTS" }?.path ?: "Drafts"
+
+    /**
+     * Entwurf im Entwürfe-Ordner speichern. [previous]: frühere Fassungen (auch in einem anderen Konto,
+     * falls der Absender gewechselt wurde), die danach gelöscht werden. Liefert den Ort der neuen Fassung.
+     */
+    suspend fun saveDraft(accountId: Long, d: Draft, key: String, previous: List<DraftRef>): DraftRef? = withContext(io) {
+        val a = db.accounts().get(accountId) ?: throw IllegalStateException(T.s(R.string.err_account_not_found))
+        val pw = secret(a)
+        val atts = d.attachments.map { readAttachment(it) }
+        val refs = listOfNotNull(d.references, d.inReplyTo).joinToString(" ").ifBlank { null }
+        val mail = MailClient.OutgoingMail(d.to, d.cc, d.bcc, d.subject, d.body, d.inReplyTo, refs, atts, d.html)
+        val path = draftsPath(a.id)
+        val uid = MailClient.saveDraft(a, pw, path, mail, key)
+        val newRef = if (uid > 0) DraftRef(a.id, path, uid) else null
+        deleteDraftRefs(previous.filter { it != newRef }, null)
+        try {
+            syncFolder(a.id, path, 100)
+        } catch (e: Exception) {
+        }
+        newRef
+    }
+
+    /** Nach dem Senden: gespeicherte Fassungen im Hintergrund löschen (läuft weiter, wenn der Editor schließt). */
+    fun discardDraftLater(refs: List<DraftRef>, key: String?, keyAccountId: Long?) {
+        scope.launch { deleteDraftRefs(refs, key, keyAccountId) }
+    }
+
+    /** Gespeicherte Fassungen eines Entwurfs löschen (z. B. nach dem Senden). Fehler werden übergangen. */
+    suspend fun deleteDraftRefs(refs: List<DraftRef>, key: String?, keyAccountId: Long? = null) = withContext(io) {
+        val groups = refs.groupBy { Pair(it.accountId, it.path) }.toMutableMap()
+        if (key != null && keyAccountId != null) {
+            val p = draftsPath(keyAccountId)
+            if (!groups.containsKey(Pair(keyAccountId, p))) groups[Pair(keyAccountId, p)] = emptyList()
+        }
+        for ((k, list) in groups) {
+            try {
+                val a = db.accounts().get(k.first) ?: continue
+                for (r in list) {
+                    db.messages().idFor(a.id, r.path, r.uid)?.let { db.messages().delete(it) }
+                }
+                MailClient.deleteDrafts(a, secret(a), k.second, if (k.first == keyAccountId) key else null, list.map { it.uid })
+                if (k.first == keyAccountId) syncFolder(a.id, k.second, 100)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    /** Gespeicherten Entwurf zum Weiterschreiben laden: Kopf, Inhalt und Anhänge (als teilbare Dateien). */
+    class LoadedDraft(
+        val message: MessageEntity,
+        val headers: MailClient.DraftHeaders?,
+        val attachments: List<Uri>
+    )
+
+    suspend fun loadDraft(msgId: Long): LoadedDraft? {
+        val m = loadBody(msgId) ?: return null
+        val a = db.accounts().get(m.accountId) ?: return null
+        val pw = secret(a)
+        val headers = withContext(io) {
+            try {
+                MailClient.draftHeaders(a, pw, m.folder, m.uid)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val uris = ArrayList<Uri>()
+        for (att in AttachmentJson.decode(m.attachmentsJson)) {
+            try {
+                val f = attachmentFile(m, att)
+                uris.add(androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f))
+            } catch (e: Exception) {
+            }
+        }
+        return LoadedDraft(m, headers, uris)
+    }
+
     private fun readAttachment(uri: Uri): MailClient.OutAttachment {
         var name = T.s(R.string.attachment)
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

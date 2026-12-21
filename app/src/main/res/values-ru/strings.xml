@@ -92,8 +92,8 @@
     <string name="remove_attachment">Удалить вложение</string>
     <string name="undo_translation">Отменить перевод</string>
     <string name="write_message">Напишите сообщение …</string>
-    <string name="discard_title">Удалить сообщение?</string>
-    <string name="discard_text">В этой версии черновики не сохраняются.</string>
+    <string name="discard_title">Сообщение не отправлено</string>
+    <string name="discard_text">Сохранить как черновик или удалить?</string>
     <string name="discard">Удалить</string>
     <string name="keep_editing">Продолжить</string>
     <string name="important_senders">Важные отправители</string>
@@ -248,6 +248,12 @@
     <string name="quote_include_forward">Включить пересылаемое письмо</string>
     <string name="quote_show">Показать</string>
     <string name="quote_hide">Скрыть</string>
+    <string name="save_draft">Сохранить как черновик</string>
+    <string name="draft_saved">Черновик сохранён</string>
+    <string name="draft_save_failed">Не удалось сохранить черновик: %1$s</string>
+    <string name="draft">Черновик</string>
+    <string name="recent_searches">Недавние поиски</string>
+    <string name="remove_search">Удалить запрос</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d новое сообщение</item>
         <item quantity="few">%1$d новых сообщения</item>

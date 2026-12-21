@@ -26,6 +26,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val repo = (app as PureMailApp).repo
 
     val selection = MutableStateFlow<Sel?>(null)
+
+    // Suche: hier statt in der Liste, damit sie beim Zurückkommen aus einer geöffneten Mail erhalten bleibt
+    var searching by androidx.compose.runtime.mutableStateOf(false)
+    var query by androidx.compose.runtime.mutableStateOf("")
+    val serverHits = androidx.compose.runtime.mutableStateListOf<Long>()
+    var serverState by androidx.compose.runtime.mutableStateOf(0) // 0 bereit, 1 sucht, 2 fertig
+    var serverError by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var localHits by androidx.compose.runtime.mutableStateOf<Set<Long>>(emptySet())
+    var hitsKey: String? = null
+    var focusSearch by androidx.compose.runtime.mutableStateOf(false)
+
+    /** Suchbegriff in die Liste der letzten 5 Suchen aufnehmen. */
+    fun rememberSearch(term: String) {
+        val t = term.trim()
+        if (t.isEmpty()) return
+        val old = recentSearches()
+        val list = (listOf(t) + old.filter { !it.equals(t, ignoreCase = true) }).take(5)
+        repo.prefs.recentSearches.set(list.joinToString("\n"))
+    }
+
+    fun forgetSearch(term: String) {
+        repo.prefs.recentSearches.set(recentSearches().filter { it != term }.joinToString("\n"))
+    }
+
+    fun recentSearches(): List<String> =
+        repo.prefs.recentSearches.flow.value.split('\n').filter { it.isNotBlank() }
     val refreshing = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
 

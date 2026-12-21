@@ -92,8 +92,8 @@
     <string name="remove_attachment">Remove attachment</string>
     <string name="undo_translation">Undo translation</string>
     <string name="write_message">Write a message …</string>
-    <string name="discard_title">Discard message?</string>
-    <string name="discard_text">Drafts are not saved in this version.</string>
+    <string name="discard_title">Message not sent</string>
+    <string name="discard_text">Save it as a draft or discard it?</string>
     <string name="discard">Discard</string>
     <string name="keep_editing">Keep editing</string>
     <string name="important_senders">Important senders</string>
@@ -248,6 +248,12 @@
     <string name="quote_include_forward">Include forwarded message</string>
     <string name="quote_show">Show</string>
     <string name="quote_hide">Hide</string>
+    <string name="save_draft">Save as draft</string>
+    <string name="draft_saved">Draft saved</string>
+    <string name="draft_save_failed">Could not save draft: %1$s</string>
+    <string name="draft">Draft</string>
+    <string name="recent_searches">Recent searches</string>
+    <string name="remove_search">Remove search term</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d new message</item>
         <item quantity="other">%1$d new messages</item>

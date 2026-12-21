@@ -592,15 +592,31 @@ object MailClient {
 
     fun send(a: Account, pw: String, mail: OutgoingMail): MimeMessage {
         val session = Session.getInstance(props(a.smtpHost, a.smtpPort, a.smtpSecurity, "smtp", a.authType == "OAUTH_MS"))
+        val msg = buildMessage(a, session, mail, strict = true)
+        val transport = session.getTransport("smtp")
+        try {
+            transport.connect(a.smtpHost, a.smtpPort, a.username, pw)
+            transport.sendMessage(msg, msg.allRecipients)
+        } finally {
+            try {
+                transport.close()
+            } catch (e: Exception) {
+            }
+        }
+        return msg
+    }
+
+    /** Nachricht zusammensetzen (für Versand und Entwurf). strict = false lässt unfertige Adressen zu. */
+    private fun buildMessage(a: Account, session: Session, mail: OutgoingMail, strict: Boolean): MimeMessage {
         val msg = PureMimeMessage(session, a.email.substringAfter('@'))
         if (a.displayName.isBlank()) {
             msg.setFrom(InternetAddress(a.email))
         } else {
             msg.setFrom(InternetAddress(a.email, a.displayName, "UTF-8"))
         }
-        msg.setRecipients(Message.RecipientType.TO, InternetAddress.parse(norm(mail.to)))
-        if (mail.cc.isNotBlank()) msg.setRecipients(Message.RecipientType.CC, InternetAddress.parse(norm(mail.cc)))
-        if (mail.bcc.isNotBlank()) msg.setRecipients(Message.RecipientType.BCC, InternetAddress.parse(norm(mail.bcc)))
+        if (mail.to.isNotBlank()) msg.setRecipients(Message.RecipientType.TO, InternetAddress.parse(norm(mail.to), strict))
+        if (mail.cc.isNotBlank()) msg.setRecipients(Message.RecipientType.CC, InternetAddress.parse(norm(mail.cc), strict))
+        if (mail.bcc.isNotBlank()) msg.setRecipients(Message.RecipientType.BCC, InternetAddress.parse(norm(mail.bcc), strict))
         msg.setSubject(mail.subject, "UTF-8")
         msg.sentDate = Date()
         if (!mail.inReplyTo.isNullOrBlank()) msg.setHeader("In-Reply-To", mail.inReplyTo)
@@ -628,18 +644,106 @@ object MailClient {
             msg.setContent(mp)
         }
         msg.saveChanges()
+        return msg
+    }
 
-        val transport = session.getTransport("smtp")
-        try {
-            transport.connect(a.smtpHost, a.smtpPort, a.username, pw)
-            transport.sendMessage(msg, msg.allRecipients)
-        } finally {
+    // ---------------------------------------------------------------- Entwürfe
+
+    /**
+     * Entwurf im Entwürfe-Ordner ablegen (Markierung \\Draft). Der Kopf X-PureMail-Draft verbindet alle
+     * gespeicherten Fassungen desselben Entwurfs; ältere Fassungen werden danach entfernt.
+     * Liefert die UID der neuen Fassung, wenn der Server sie meldet (UIDPLUS), sonst -1.
+     */
+    fun saveDraft(a: Account, pw: String, path: String, mail: OutgoingMail, key: String): Long {
+        return withStore(a, pw) { store ->
+            val msg = buildMessage(a, Session.getInstance(Properties()), mail, strict = false)
+            msg.setHeader("X-PureMail-Draft", key)
+            msg.saveChanges()
+            msg.setFlag(Flags.Flag.DRAFT, true)
+            msg.setFlag(Flags.Flag.SEEN, true)
+            val folder = store.getFolder(path) as IMAPFolder
+            if (!folder.exists()) folder.create(Folder.HOLDS_MESSAGES)
+            val res = try {
+                folder.appendUIDMessages(arrayOf<Message>(msg))
+            } catch (e: MessagingException) {
+                folder.appendMessages(arrayOf<Message>(msg))
+                null
+            }
+            val newUid = res?.firstOrNull()?.uid ?: -1L
+            // ältere Fassungen dieses Entwurfs entfernen
             try {
-                transport.close()
+                removeDraftVersions(folder, key, keepUid = newUid)
             } catch (e: Exception) {
+                // Server unterstützt die Suche nach dem Kopf nicht; die Fassungen werden dann über die UID entfernt
+            }
+            newUid
+        }
+    }
+
+    /** Alle Fassungen eines Entwurfs (über den Kopf) und die genannten UIDs endgültig löschen. */
+    fun deleteDrafts(a: Account, pw: String, path: String, key: String?, uids: List<Long>) {
+        withStore(a, pw) { store ->
+            val folder = store.getFolder(path) as IMAPFolder
+            if (!folder.exists()) return@withStore
+            folder.open(Folder.READ_WRITE)
+            try {
+                val list = ArrayList<Message>()
+                if (uids.isNotEmpty()) list.addAll(folder.getMessagesByUID(uids.toLongArray()).filterNotNull())
+                if (key != null) {
+                    try {
+                        list.addAll(folder.search(javax.mail.search.HeaderTerm("X-PureMail-Draft", key)))
+                    } catch (e: Exception) {
+                    }
+                }
+                if (list.isNotEmpty()) {
+                    folder.setFlags(list.toTypedArray(), Flags(Flags.Flag.DELETED), true)
+                    folder.expunge()
+                }
+            } finally {
+                try { folder.close(false) } catch (e: Exception) { }
             }
         }
-        return msg
+    }
+
+    private fun removeDraftVersions(folder: IMAPFolder, key: String, keepUid: Long) {
+        folder.open(Folder.READ_WRITE)
+        try {
+            val hits = folder.search(javax.mail.search.HeaderTerm("X-PureMail-Draft", key))
+            if (hits.size <= 1 && keepUid < 0) return
+            val withUid = hits.map { Pair(folder.getUID(it), it) }
+            // die neueste Fassung behalten: gemeldete UID, sonst die höchste
+            val keep = if (keepUid > 0) keepUid else withUid.maxOfOrNull { it.first } ?: -1L
+            val old = withUid.filter { it.first != keep }.map { it.second }
+            if (old.isNotEmpty()) {
+                folder.setFlags(old.toTypedArray(), Flags(Flags.Flag.DELETED), true)
+                folder.expunge()
+            }
+        } finally {
+            try { folder.close(false) } catch (e: Exception) { }
+        }
+    }
+
+    /** Empfänger, Bezüge und Entwurfskennung eines gespeicherten Entwurfs. */
+    class DraftHeaders(
+        val to: String, val cc: String, val bcc: String,
+        val inReplyTo: String?, val references: String?, val key: String?
+    )
+
+    fun draftHeaders(a: Account, pw: String, path: String, uid: Long): DraftHeaders? {
+        return withFolder(a, pw, path, Folder.READ_ONLY) { folder ->
+            val m = folder.getMessageByUID(uid) as? MimeMessage
+            if (m == null) {
+                null
+            } else {
+                fun addr(t: Message.RecipientType): String =
+                    (m.getRecipients(t) ?: emptyArray()).joinToString(", ") { (it as? InternetAddress)?.toUnicodeString() ?: it.toString() }
+                fun header(n: String): String? = try { m.getHeader(n)?.firstOrNull() } catch (e: Exception) { null }
+                DraftHeaders(
+                    addr(Message.RecipientType.TO), addr(Message.RecipientType.CC), addr(Message.RecipientType.BCC),
+                    header("In-Reply-To"), header("References"), header("X-PureMail-Draft")
+                )
+            }
+        }
     }
 
     private fun norm(s: String): String = s.replace(';', ',')

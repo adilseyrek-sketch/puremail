@@ -92,8 +92,8 @@
     <string name="remove_attachment">Quitar adjunto</string>
     <string name="undo_translation">Deshacer traducción</string>
     <string name="write_message">Escribe un mensaje …</string>
-    <string name="discard_title">¿Descartar el mensaje?</string>
-    <string name="discard_text">En esta versión no se guardan los borradores.</string>
+    <string name="discard_title">Mensaje no enviado</string>
+    <string name="discard_text">¿Guardarlo como borrador o descartarlo?</string>
     <string name="discard">Descartar</string>
     <string name="keep_editing">Seguir editando</string>
     <string name="important_senders">Remitentes importantes</string>
@@ -248,6 +248,12 @@
     <string name="quote_include_forward">Incluir el mensaje reenviado</string>
     <string name="quote_show">Mostrar</string>
     <string name="quote_hide">Ocultar</string>
+    <string name="save_draft">Guardar como borrador</string>
+    <string name="draft_saved">Borrador guardado</string>
+    <string name="draft_save_failed">No se pudo guardar el borrador: %1$s</string>
+    <string name="draft">Borrador</string>
+    <string name="recent_searches">Búsquedas recientes</string>
+    <string name="remove_search">Quitar término</string>
     <plurals name="n_new_messages">
         <item quantity="one">%1$d mensaje nuevo</item>
         <item quantity="other">%1$d mensajes nuevos</item>

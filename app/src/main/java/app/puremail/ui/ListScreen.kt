@@ -6,6 +6,7 @@ import app.puremail.R
 import app.puremail.T
 import app.puremail.folderLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -171,8 +172,8 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     val activity = LocalContext.current as? android.app.Activity
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var searching by vm::searching
+    var query by vm::query
     val expanded = remember { mutableStateListOf<String>() }
 
     val ids = accounts.map { it.id }
@@ -196,24 +197,30 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         query = ""
         vm.select(Sel(r.first, "INBOX"))
     }
-    LaunchedEffect(searching) {
-        if (searching) {
+    // Cursor ins Suchfeld nur beim Antippen der Lupe, nicht beim Zurückkommen aus einer Mail
+    LaunchedEffect(vm.focusSearch) {
+        if (vm.focusSearch) {
+            vm.focusSearch = false
             searchFocus.requestFocus()
             keyboard?.show()
         }
     }
 
     // Suche auf dem Server: Treffer-IDs; zurückgesetzt bei neuer Eingabe oder anderem Ordner
-    val serverHits = remember { mutableStateListOf<Long>() }
-    var serverState by remember { mutableStateOf(0) } // 0 bereit, 1 sucht, 2 fertig
-    var serverError by remember { mutableStateOf<String?>(null) }
+    val serverHits = vm.serverHits
+    var serverState by vm::serverState
+    var serverError by vm::serverError
     LaunchedEffect(query, sel) {
+        val key = query + "|" + sel
+        if (vm.hitsKey == key) return@LaunchedEffect
+        vm.hitsKey = key
         serverHits.clear()
         serverState = 0
         serverError = null
     }
     // Suche auf dem Gerät auch im Mailtext und bei den Empfängern (kurz verzögert beim Tippen)
-    var localHits by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var localHits by vm::localHits
+    val recentVersion = repo.prefs.recentSearches.flow.collectAsState().value.length
     LaunchedEffect(query, sel) {
         val s = sel
         if (query.isBlank() || s == null) {
@@ -548,7 +555,11 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 onValueChange = { query = it },
                                 singleLine = true,
                                 placeholder = { Text(T.s(R.string.search)) },
-                                keyboardOptions = KeyboardOptions.Default,
+                                keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                                    vm.rememberSearch(query)
+                                    keyboard?.hide()
+                                }),
                                 modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
                             )
                         } else {
@@ -578,7 +589,10 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                 query = ""
                             }) { Icon(Icons.Filled.Close, contentDescription = T.s(R.string.close_search)) }
                         } else {
-                            IconButton(onClick = { searching = true }) {
+                            IconButton(onClick = {
+                                searching = true
+                                vm.focusSearch = true
+                            }) {
                                 Icon(Icons.Filled.Search, contentDescription = T.s(R.string.search))
                             }
                             IconButton(onClick = { vm.refresh() }) {
@@ -602,6 +616,39 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                 modifier = Modifier.padding(padding).fillMaxSize()
             ) {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    // Letzte Suchbegriffe, solange das Suchfeld leer ist
+                    if (searching && query.isBlank()) {
+                        val recents = vm.recentSearches()
+                        if (recentVersion >= 0 && recents.isNotEmpty()) {
+                            item {
+                                Text(
+                                    T.s(R.string.recent_searches),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
+                                )
+                            }
+                            items(recents, key = { "recent_" + it }) { term ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clickable { query = term }
+                                        .padding(start = 16.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Filled.History, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(16.dp))
+                                    Text(term, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    IconButton(onClick = { vm.forgetSearch(term) }) {
+                                        Icon(Icons.Filled.Close, contentDescription = T.s(R.string.remove_search), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                            item { HorizontalDivider(Modifier.padding(top = 4.dp)) }
+                        }
+                    }
                     if (rows.isEmpty()) {
                         item {
                             EmptyState(
@@ -641,7 +688,12 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                     if (r.count > 1 && !r.indent) {
                                         if (expanded.contains(r.key)) expanded.remove(r.key) else expanded.add(r.key)
                                     } else {
-                                        nav.navigate("message/" + r.m.id)
+                                        if (searching && query.isNotBlank()) vm.rememberSearch(query)
+                                        if (currentRole == "DRAFTS") {
+                                            nav.navigate("compose?mode=draft&msgId=" + r.m.id)
+                                        } else {
+                                            nav.navigate("message/" + r.m.id)
+                                        }
                                     }
                                 },
                                 onOpenNewest = { nav.navigate("message/" + r.m.id) },
@@ -678,6 +730,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
                                     TextButton(onClick = {
                                         val s = sel ?: return@TextButton
                                         val q = query.trim()
+                                        vm.rememberSearch(q)
                                         serverState = 1
                                         serverError = null
                                         scope.launch {
