@@ -13,8 +13,8 @@ android {
         applicationId = "app.puremail"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.15.1"
+        versionCode = 25
+        versionName = "0.16.0"
     }
 
     signingConfigs {
@@ -84,6 +84,8 @@ dependencies {
     implementation("com.sun.mail:android-activation:1.6.7")
 
     implementation("org.jsoup:jsoup:1.18.3")
+    // Editor mit Formatierung (fett, kursiv, Listen, Links, Farben) und HTML-Ausgabe
+    implementation("com.mohamedrejeb.richeditor:richeditor-compose:1.0.0-rc10")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
 }

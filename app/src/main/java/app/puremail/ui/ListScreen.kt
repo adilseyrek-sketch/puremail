@@ -212,12 +212,28 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         serverState = 0
         serverError = null
     }
+    // Suche auf dem Gerät auch im Mailtext und bei den Empfängern (kurz verzögert beim Tippen)
+    var localHits by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    LaunchedEffect(query, sel) {
+        val s = sel
+        if (query.isBlank() || s == null) {
+            localHits = emptySet()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(250)
+        localHits = try {
+            repo.searchLocal(s.accountId, s.folder, query).toSet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
 
     val vipSet = vips.map { it.address }.toSet()
     val expandedSet = expanded.toSet()
     val hitSet = serverHits.toSet()
     val filtered = if (query.isBlank()) msgs else msgs.filter {
-        hitSet.contains(it.id) ||
+        hitSet.contains(it.id) || localHits.contains(it.id) ||
+        it.toText.contains(query, ignoreCase = true) ||
         it.subject.contains(query, ignoreCase = true) ||
             it.fromName.contains(query, ignoreCase = true) ||
             it.fromAddr.contains(query, ignoreCase = true)

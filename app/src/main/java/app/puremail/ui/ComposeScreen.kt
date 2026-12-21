@@ -2,6 +2,32 @@
 
 package app.puremail.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatColorText
+import androidx.compose.material.icons.filled.FormatItalic
+import androidx.compose.material.icons.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.FormatStrikethrough
+import androidx.compose.material.icons.filled.FormatUnderlined
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import app.puremail.data.MessageEntity
+import com.mohamedrejeb.richeditor.model.RichTextState
+import com.mohamedrejeb.richeditor.model.rememberRichTextState
+import com.mohamedrejeb.richeditor.ui.BasicRichTextEditor
+import org.jsoup.Jsoup
 import app.puremail.R
 import app.puremail.T
 import app.puremail.folderLabel
@@ -126,16 +152,22 @@ fun ComposeScreen(
     var bcc by rememberSaveable { mutableStateOf("") }
     var showCc by rememberSaveable { mutableStateOf(false) }
     var subject by rememberSaveable { mutableStateOf("") }
-    var body by rememberSaveable { mutableStateOf("") }
-    var undoBody by rememberSaveable { mutableStateOf<String?>(null) }
+    // Eigener Text mit Formatierung; Signatur und Zitat stehen getrennt darunter
+    val editor = rememberRichTextState()
+    var undoHtml by rememberSaveable { mutableStateOf<String?>(null) }
+    // Zitierte bzw. weitergeleitete Nachricht als HTML und als Text (nicht im gespeicherten Zustand: kann groß sein)
+    var quoteHtml by remember { mutableStateOf("") }
+    var quotePlain by remember { mutableStateOf("") }
+    var quoteLoaded by remember { mutableStateOf(false) }
+    var includeQuote by rememberSaveable { mutableStateOf(true) }
+    var showQuote by remember { mutableStateOf(false) }
+    var sig by remember { mutableStateOf("") }
+    var linkDialog by remember { mutableStateOf(false) }
     var attachments by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var inReplyTo by rememberSaveable { mutableStateOf<String?>(null) }
     var references by rememberSaveable { mutableStateOf<String?>(null) }
     var prefilled by rememberSaveable { mutableStateOf(false) }
     var prefillDone by rememberSaveable { mutableStateOf(false) }
-    var sigApplied by rememberSaveable { mutableStateOf(false) }
-    var currentSig by rememberSaveable { mutableStateOf("") }
-    var initialBody by rememberSaveable { mutableStateOf("") }
     var initialTo by rememberSaveable { mutableStateOf(toArg) }
     var initialSubject by rememberSaveable { mutableStateOf("") }
 
@@ -178,21 +210,11 @@ fun ComposeScreen(
                 return@LaunchedEffect
             }
             accountId = m.accountId
-            val plain = if ((m.bodyText ?: "").isNotBlank()) m.bodyText ?: "" else htmlToText(m.bodyHtml)
-            val quoted = plain.lines().joinToString("\n") { "> $it" }
-            val who = if (m.fromName.isNotBlank()) m.fromName + " <" + m.fromAddr + ">" else m.fromAddr
-            val date = fullDate(m.date)
             if (mode == "forward") {
                 subject = withPrefix(m.subject, "Fwd: ", Regex("^(fwd|fw|wg):", RegexOption.IGNORE_CASE))
-                body = "\n\n" + T.s(R.string.fwd_header) +
-                    "\n" + T.s(R.string.hdr_from) + ": " + who +
-                    "\n" + T.s(R.string.hdr_date) + ": " + date +
-                    "\n" + T.s(R.string.hdr_subject) + ": " + m.subject +
-                    "\n" + T.s(R.string.hdr_to) + ": " + m.toText + "\n\n" + plain
             } else {
                 to = m.fromAddr
                 subject = withPrefix(m.subject, "Re: ", Regex("^(re|aw):", RegexOption.IGNORE_CASE))
-                body = "\n\n" + T.s(R.string.quote_header, date, who) + "\n" + quoted
                 inReplyTo = m.messageIdHeader
                 references = m.referencesHeader
                 if (mode == "replyall") {
@@ -209,30 +231,30 @@ fun ComposeScreen(
         } catch (e: Exception) {
             error = friendly(e)
         }
+        initialTo = to
+        initialSubject = subject
         prefillDone = true
     }
 
-    // Signatur einfügen, sobald Konto und Vorbelegung feststehen; bei Wechsel des Absenders austauschen
-    LaunchedEffect(accountId, prefillDone) {
-        if (!prefillDone || accounts.none { it.id == accountId }) return@LaunchedEffect
-        val newSig = repo.signatureBlock(accountId)
-        if (!sigApplied) {
-            body = if (mode == "new" || msgId < 0) body + newSig else newSig + body
-            sigApplied = true
-            initialBody = body
-            initialTo = to
-            initialSubject = subject
-        } else if (newSig != currentSig) {
-            if (currentSig.isNotEmpty() && body.contains(currentSig)) {
-                body = body.replaceFirst(currentSig, newSig)
-            } else if (currentSig.isEmpty() && newSig.isNotEmpty()) {
-                body = if (mode == "new" || msgId < 0) body + newSig else newSig + body
-            }
-            if (body.isNotEmpty() && initialBody.contains(currentSig) && currentSig.isNotEmpty()) {
-                initialBody = initialBody.replaceFirst(currentSig, newSig)
-            }
+    // Zitat bzw. weitergeleitete Nachricht aufbauen (HTML bleibt erhalten)
+    LaunchedEffect(Unit) {
+        if (quoteLoaded || mode == "new" || msgId < 0) return@LaunchedEffect
+        quoteLoaded = true
+        try {
+            val m = repo.loadBody(msgId) ?: return@LaunchedEffect
+            val q = buildQuote(m, mode == "forward")
+            quoteHtml = q.first
+            quotePlain = q.second
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = friendly(e)
         }
-        currentSig = newSig
+    }
+
+    // Signatur des gewählten Absenders (wird unter dem eigenen Text angezeigt und mitgesendet)
+    LaunchedEffect(accountId, accounts.size) {
+        sig = if (accounts.any { it.id == accountId }) repo.signatureBlock(accountId) else ""
     }
 
     val activeText = when (focus) {
@@ -252,7 +274,7 @@ fun ComposeScreen(
     }
 
     // Nur nachfragen, wenn wirklich etwas geändert wurde (vorbelegter Text und Signatur zählen nicht)
-    val dirty = body != initialBody || to != initialTo || subject != initialSubject || attachments.isNotEmpty()
+    val dirty = editor.annotatedString.text.isNotBlank() || to != initialTo || subject != initialSubject || attachments.isNotEmpty()
     BackHandler(enabled = dirty && !sending) { showDiscard = true }
 
     fun displayName(uriString: String): String {
@@ -283,7 +305,11 @@ fun ComposeScreen(
             try {
                 repo.send(
                     acc.id,
-                    Draft(to, cc, bcc, subject, body, inReplyTo, references, attachments.map { Uri.parse(it) })
+                    composeOutgoing(
+                        to, cc, bcc, subject, editor.toHtml(), editor.toText(), sig,
+                        if (includeQuote) quoteHtml else "", if (includeQuote) quotePlain else "",
+                        inReplyTo, references, attachments.map { Uri.parse(it) }
+                    )
                 )
                 Toast.makeText(ctx, T.s(R.string.sent_toast), Toast.LENGTH_SHORT).show()
                 nav.popBackStack()
@@ -302,14 +328,17 @@ fun ComposeScreen(
             trBusy = true
             error = null
             try {
-                val lang = TranslationService.detect(body)
+                val lang = TranslationService.detect(editor.annotatedString.text)
                 if (lang == null) {
                     error = T.s(R.string.err_text_lang_unknown)
                 } else if (lang == target) {
                     error = T.s(R.string.text_already_in, langName(target))
                 } else {
-                    undoBody = body
-                    body = TranslationService.translate(body, lang, target)
+                    // Formatierung bleibt erhalten: nur die Textteile des HTML werden übersetzt
+                    val before = editor.toHtml()
+                    val translated = TranslationService.translateHtml(before, lang, target)
+                    undoHtml = before
+                    editor.setHtml(translated)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -352,7 +381,7 @@ fun ComposeScreen(
                     IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
                         Icon(Icons.Filled.AttachFile, contentDescription = T.s(R.string.add_attachment))
                     }
-                    IconButton(onClick = { trMenu = true }, enabled = body.isNotBlank() && !trBusy) {
+                    IconButton(onClick = { trMenu = true }, enabled = editor.annotatedString.text.isNotBlank() && !trBusy) {
                         Icon(Icons.Filled.Translate, contentDescription = T.s(R.string.translate_text))
                     }
                     DropdownMenu(expanded = trMenu, onDismissRequest = { trMenu = false }) {
@@ -372,13 +401,15 @@ fun ComposeScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            FormatBar(editor, onLink = { linkDialog = true })
         }
     ) { padding ->
         Column(
             Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
         ) {
             if (sending || trBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -512,24 +543,62 @@ fun ComposeScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            val undo = undoBody
+            val undo = undoHtml
             if (undo != null) {
                 TextButton(onClick = {
-                    body = undo
-                    undoBody = null
+                    editor.setHtml(undo)
+                    undoHtml = null
                 }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(T.s(R.string.undo_translation)) }
             }
 
-            PlainField(
-                value = body,
-                onValue = { body = it },
+            RichBodyField(
+                state = editor,
                 placeholder = T.s(R.string.write_message),
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                singleLine = false,
                 onFocus = { fieldFocus("") },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).padding(16.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(16.dp)
             )
+            // Signatur (aus den Einstellungen)
+            if (sig.isNotBlank()) {
+                Text(
+                    sig.trim(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+            // Zitierte bzw. weitergeleitete Nachricht mit Originalformatierung
+            if (quoteHtml.isNotBlank()) {
+                HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = includeQuote, onCheckedChange = { includeQuote = it })
+                    Text(
+                        T.s(if (mode == "forward") R.string.quote_include_forward else R.string.quote_include),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { showQuote = !showQuote }) {
+                        Text(T.s(if (showQuote) R.string.quote_hide else R.string.quote_show))
+                    }
+                }
+                if (showQuote) {
+                    val appDark = isAppDark(repo)
+                    val darkMail = repo.prefs.darkMail.flow.collectAsState().value
+                    val loadImages = repo.prefs.loadImages.flow.collectAsState().value
+                    HtmlView(
+                        quoteHtml, loadImages, appDark && darkMail,
+                        Modifier.fillMaxWidth().height(420.dp).padding(horizontal = 8.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (linkDialog) {
+        LinkDialog(editor, onDone = { linkDialog = false })
     }
 
     if (showDiscard) {
@@ -658,4 +727,223 @@ private fun RecipientField(
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ Formatierter Text
+
+private fun esc(t: String): String = org.jsoup.nodes.Entities.escape(t)
+
+/**
+ * Zitat (Antwort) bzw. weitergeleitete Nachricht als HTML und als Text.
+ * Das HTML der Originalmail bleibt erhalten; nur Skripte werden entfernt.
+ */
+internal fun buildQuote(m: MessageEntity, forward: Boolean): Pair<String, String> {
+    val plain = if (!m.bodyText.isNullOrBlank()) m.bodyText ?: "" else htmlToText(m.bodyHtml)
+    val origHtml = m.bodyHtml
+    val inner = if (!origHtml.isNullOrBlank()) {
+        val doc = Jsoup.parse(origHtml)
+        doc.select("script").remove()
+        doc.body().html()
+    } else {
+        "<div>" + esc(plain).replace("\n", "<br>") + "</div>"
+    }
+    val who = if (m.fromName.isNotBlank()) m.fromName + " <" + m.fromAddr + ">" else m.fromAddr
+    val date = fullDate(m.date)
+    return if (forward) {
+        val lines = listOf(
+            T.s(R.string.fwd_header),
+            T.s(R.string.hdr_from) + ": " + who,
+            T.s(R.string.hdr_date) + ": " + date,
+            T.s(R.string.hdr_subject) + ": " + m.subject,
+            T.s(R.string.hdr_to) + ": " + m.toText
+        )
+        val html = "<div><br><p style=\"margin:0\">" + lines.joinToString("<br>") { esc(it) } +
+            "</p><br>" + inner + "</div>"
+        val text = "\n\n" + lines.joinToString("\n") + "\n\n" + plain
+        Pair(html, text)
+    } else {
+        val head = T.s(R.string.quote_header, date, who)
+        val html = "<div><br><p style=\"margin:0\">" + esc(head) + "</p>" +
+            "<blockquote style=\"margin:0 0 0 0.8ex;border-left:2px solid #ccc;padding-left:1ex\">" + inner +
+            "</blockquote></div>"
+        val text = "\n\n" + head + "\n" + plain.lines().joinToString("\n") { "> $it" }
+        Pair(html, text)
+    }
+}
+
+private val RGBA = Regex("""rgba\((\d+),\s*(\d+),\s*(\d+),\s*[\d.]+\)""")
+
+/** Editor-HTML für Mailprogramme aufbereiten: Absätze ohne Zusatzabstand, Farben als #rrggbb. */
+private fun mailHtml(editorHtml: String): String {
+    val doc = Jsoup.parseBodyFragment(editorHtml)
+    for (p in doc.select("p")) {
+        val st = p.attr("style")
+        p.attr("style", if (st.isBlank()) "margin:0" else "margin:0;" + st)
+    }
+    return RGBA.replace(doc.body().html()) { mr ->
+        val (r, g, b) = mr.destructured
+        String.format("#%02x%02x%02x", r.toInt(), g.toInt(), b.toInt())
+    }
+}
+
+/** Ausgehende Mail: eigener Text (formatiert), Signatur, Zitat; als HTML und als Text. */
+private fun composeOutgoing(
+    to: String, cc: String, bcc: String, subject: String,
+    userHtml: String, userText: String, sig: String,
+    quoteHtml: String, quotePlain: String,
+    inReplyTo: String?, references: String?, attachments: List<Uri>
+): Draft {
+    val sigHtml = if (sig.isBlank()) "" else
+        "<p style=\"margin:0\"><br>" + esc(sig.trim()).replace("\n", "<br>") + "</p>"
+    val html = "<html><head><meta charset=\"UTF-8\"></head><body>" +
+        mailHtml(userHtml) + sigHtml + quoteHtml + "</body></html>"
+    val text = userText.trimEnd() + sig + quotePlain
+    return Draft(to, cc, bcc, subject, text, inReplyTo, references, attachments, html)
+}
+
+/** Textfeld mit Formatierung, ohne Rahmen, mit Platzhaltertext. */
+@Composable
+private fun RichBodyField(state: RichTextState, placeholder: String, onFocus: () -> Unit, modifier: Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    LaunchedEffect(primary) { state.config.linkColor = primary }
+    BasicRichTextEditor(
+        state = state,
+        textStyle = style,
+        cursorBrush = SolidColor(primary),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
+        decorationBox = { inner ->
+            Box {
+                if (state.annotatedString.text.isEmpty()) Text(placeholder, style = style, color = hint)
+                inner()
+            }
+        }
+    )
+}
+
+private val TEXT_COLORS = listOf(
+    R.string.color_red to Color(0xFFD32F2F),
+    R.string.color_orange to Color(0xFFEF6C00),
+    R.string.color_green to Color(0xFF2E7D32),
+    R.string.color_blue to Color(0xFF1565C0),
+    R.string.color_purple to Color(0xFF6A1B9A),
+    R.string.color_grey to Color(0xFF616161)
+)
+
+/** Leiste über der Tastatur: fett, kursiv, unterstrichen, durchgestrichen, Farbe, Listen, Link. */
+@Composable
+private fun FormatBar(state: RichTextState, onLink: () -> Unit) {
+    val span = state.currentSpanStyle
+    var colorMenu by remember { mutableStateOf(false) }
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .navigationBarsPadding()
+                .imePadding()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FmtButton(Icons.Filled.FormatBold, T.s(R.string.fmt_bold), span.fontWeight == FontWeight.Bold) {
+                state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold))
+            }
+            FmtButton(Icons.Filled.FormatItalic, T.s(R.string.fmt_italic), span.fontStyle == FontStyle.Italic) {
+                state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic))
+            }
+            FmtButton(
+                Icons.Filled.FormatUnderlined, T.s(R.string.fmt_underline),
+                span.textDecoration?.contains(TextDecoration.Underline) == true
+            ) { state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.Underline)) }
+            FmtButton(
+                Icons.Filled.FormatStrikethrough, T.s(R.string.fmt_strike),
+                span.textDecoration?.contains(TextDecoration.LineThrough) == true
+            ) { state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) }
+            Box {
+                FmtButton(Icons.Filled.FormatColorText, T.s(R.string.fmt_color), span.color != Color.Unspecified) {
+                    colorMenu = true
+                }
+                DropdownMenu(expanded = colorMenu, onDismissRequest = { colorMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(T.s(R.string.color_default)) },
+                        onClick = {
+                            if (span.color != Color.Unspecified) state.removeSpanStyle(SpanStyle(color = span.color))
+                            colorMenu = false
+                        }
+                    )
+                    for ((label, c) in TEXT_COLORS) {
+                        DropdownMenuItem(
+                            text = { Text(T.s(label)) },
+                            leadingIcon = { Box(Modifier.size(18.dp).clip(CircleShape).background(c)) },
+                            onClick = {
+                                if (span.color != Color.Unspecified) state.removeSpanStyle(SpanStyle(color = span.color))
+                                state.addSpanStyle(SpanStyle(color = c))
+                                colorMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+            FmtButton(Icons.Filled.FormatListBulleted, T.s(R.string.fmt_bullets), state.isUnorderedList) {
+                state.toggleUnorderedList()
+            }
+            FmtButton(Icons.Filled.FormatListNumbered, T.s(R.string.fmt_numbers), state.isOrderedList) {
+                state.toggleOrderedList()
+            }
+            FmtButton(
+                if (state.isLink) Icons.Filled.LinkOff else Icons.Filled.Link,
+                T.s(if (state.isLink) R.string.link_remove else R.string.link_insert),
+                state.isLink
+            ) { if (state.isLink) state.removeLink() else onLink() }
+        }
+    }
+}
+
+@Composable
+private fun FmtButton(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        colors = if (active) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.iconButtonColors()
+    ) { Icon(icon, contentDescription = label) }
+}
+
+/** Link einfügen: auf markierten Text oder als neuer Text an der Cursorstelle. */
+@Composable
+private fun LinkDialog(state: RichTextState, onDone: () -> Unit) {
+    val hasSelection = remember { !state.selection.collapsed }
+    var url by remember { mutableStateOf("https://") }
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(T.s(R.string.link_insert)) },
+        text = {
+            Column {
+                if (!hasSelection) {
+                    OutlinedTextField(
+                        value = text, onValueChange = { text = it }, singleLine = true,
+                        label = { Text(T.s(R.string.link_text)) }, modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                OutlinedTextField(
+                    value = url, onValueChange = { url = it }, singleLine = true,
+                    label = { Text(T.s(R.string.link_url)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = url.trim().length > "https://".length || (url.trim().contains('.') && !url.trim().endsWith("://")),
+                onClick = {
+                    val u = url.trim()
+                    if (hasSelection) state.addLinkToSelection(u) else state.addLink(text.ifBlank { u }, u)
+                    onDone()
+                }
+            ) { Text(T.s(R.string.insert)) }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text(T.s(R.string.cancel)) } }
+    )
 }

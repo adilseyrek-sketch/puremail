@@ -155,6 +155,18 @@ interface MessageDao {
     @Query("SELECT uid FROM messages WHERE accountId = :accountId AND folder = :folder")
     suspend fun uids(accountId: Long, folder: String): List<Long>
 
+    /**
+     * Volltextsuche auf dem Gerät: Betreff, Absender, Empfänger und Mailtext (sofern schon geladen).
+     * accountId null: alle Konten (gemeinsamer Posteingang).
+     */
+    @Query(
+        "SELECT id FROM messages WHERE (:accountId IS NULL OR accountId = :accountId) AND folder = :folder AND (" +
+            "subject LIKE :p ESCAPE '\\' OR fromName LIKE :p ESCAPE '\\' OR fromAddr LIKE :p ESCAPE '\\' OR " +
+            "toText LIKE :p ESCAPE '\\' OR bodyText LIKE :p ESCAPE '\\' OR " +
+            "((bodyText IS NULL OR bodyText = '') AND bodyHtml LIKE :p ESCAPE '\\'))"
+    )
+    suspend fun searchIds(accountId: Long?, folder: String, p: String): List<Long>
+
     @Query("SELECT id FROM messages WHERE accountId = :accountId AND folder = :folder AND uid = :uid LIMIT 1")
     suspend fun idFor(accountId: Long, folder: String, uid: Long): Long?
 

@@ -360,7 +360,7 @@ private fun openFile(ctx: android.content.Context, f: java.io.File, att: Attachm
 }
 
 @Composable
-private fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifier: Modifier) {
+internal fun HtmlView(html: String, allowRemote: Boolean, darken: Boolean, modifier: Modifier) {
     AndroidView(
         modifier = modifier,
         factory = { c ->

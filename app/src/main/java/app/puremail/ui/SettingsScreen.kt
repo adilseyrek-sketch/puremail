@@ -438,7 +438,7 @@ fun SettingsScreen(repo: MailRepository, nav: NavHostController) {
                 }
             }
             Text(
-                "PUREMAIL 0.15.1",
+                "PUREMAIL 0.16.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp)

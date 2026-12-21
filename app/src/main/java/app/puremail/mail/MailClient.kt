@@ -58,7 +58,9 @@ object MailClient {
         val body: String,
         val inReplyTo: String?,
         val references: String?,
-        val attachments: List<OutAttachment>
+        val attachments: List<OutAttachment>,
+        /** HTML-Fassung; mit Text zusammen als multipart/alternative gesendet. */
+        val html: String? = null
     )
 
     private class PureMimeMessage(session: Session, private val domain: String) : MimeMessage(session) {
@@ -604,13 +606,18 @@ object MailClient {
         if (!mail.inReplyTo.isNullOrBlank()) msg.setHeader("In-Reply-To", mail.inReplyTo)
         if (!mail.references.isNullOrBlank()) msg.setHeader("References", mail.references)
 
+        // Inhalt: nur Text, oder Text und HTML als Alternativen (der Empfänger zeigt, was er kann)
+        val alt: MimeMultipart? = if (mail.html.isNullOrBlank()) null else MimeMultipart("alternative").apply {
+            addBodyPart(MimeBodyPart().apply { setText(mail.body, "UTF-8") })
+            addBodyPart(MimeBodyPart().apply { setText(mail.html, "UTF-8", "html") })
+        }
         if (mail.attachments.isEmpty()) {
-            msg.setText(mail.body, "UTF-8")
+            if (alt == null) msg.setText(mail.body, "UTF-8") else msg.setContent(alt)
         } else {
             val mp = MimeMultipart("mixed")
-            val textPart = MimeBodyPart()
-            textPart.setText(mail.body, "UTF-8")
-            mp.addBodyPart(textPart)
+            val content = MimeBodyPart()
+            if (alt == null) content.setText(mail.body, "UTF-8") else content.setContent(alt)
+            mp.addBodyPart(content)
             for (att in mail.attachments) {
                 val bp = MimeBodyPart()
                 bp.dataHandler = DataHandler(ByteArrayDataSource(att.bytes, att.mime))

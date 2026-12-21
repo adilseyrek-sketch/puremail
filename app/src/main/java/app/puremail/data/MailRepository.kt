@@ -43,7 +43,8 @@ class Draft(
     val body: String,
     val inReplyTo: String?,
     val references: String?,
-    val attachments: List<Uri>
+    val attachments: List<Uri>,
+    val html: String? = null
 )
 
 class MailRepository(private val ctx: Context) {
@@ -367,6 +368,13 @@ class MailRepository(private val ctx: Context) {
         return ids
     }
 
+    /** Suche auf dem Gerät über Betreff, Absender, Empfänger und gespeicherte Mailtexte. */
+    suspend fun searchLocal(accountId: Long?, folder: String, q: String): List<Long> {
+        val esc = q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        if (esc.isEmpty()) return emptyList()
+        return db.messages().searchIds(accountId, folder, "%" + esc + "%")
+    }
+
     /** „Kein Spam“: Nachrichten in den Posteingang ihres Kontos verschieben. */
     fun moveToInbox(list: List<MessageEntity>) {
         scope.launch {
@@ -439,7 +447,7 @@ class MailRepository(private val ctx: Context) {
             val pw = secret(a)
             val atts = d.attachments.map { readAttachment(it) }
             val refs = listOfNotNull(d.references, d.inReplyTo).joinToString(" ").ifBlank { null }
-            val mail = MailClient.OutgoingMail(d.to, d.cc, d.bcc, d.subject, d.body, d.inReplyTo, refs, atts)
+            val mail = MailClient.OutgoingMail(d.to, d.cc, d.bcc, d.subject, d.body, d.inReplyTo, refs, atts, d.html)
             val msg = MailClient.send(a, pw, mail)
             recordAddresses(listOf(d.to, d.cc, d.bcc))
             if (a.appendSent) {
