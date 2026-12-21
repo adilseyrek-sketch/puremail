@@ -172,8 +172,8 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
     val activity = LocalContext.current as? android.app.Activity
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    var searching by vm::searching
-    var query by vm::query
+    var searching by vm.searchingState
+    var query by vm.queryState
     val expanded = remember { mutableStateListOf<String>() }
 
     val ids = accounts.map { it.id }
@@ -208,8 +208,8 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
 
     // Suche auf dem Server: Treffer-IDs; zurückgesetzt bei neuer Eingabe oder anderem Ordner
     val serverHits = vm.serverHits
-    var serverState by vm::serverState
-    var serverError by vm::serverError
+    var serverState by vm.serverStateState
+    var serverError by vm.serverErrorState
     LaunchedEffect(query, sel) {
         val key = query + "|" + sel
         if (vm.hitsKey == key) return@LaunchedEffect
@@ -219,7 +219,7 @@ fun ListScreen(repo: MailRepository, nav: NavHostController) {
         serverError = null
     }
     // Suche auf dem Gerät auch im Mailtext und bei den Empfängern (kurz verzögert beim Tippen)
-    var localHits by vm::localHits
+    var localHits by vm.localHitsState
     val recentVersion = repo.prefs.recentSearches.flow.collectAsState().value.length
     LaunchedEffect(query, sel) {
         val s = sel

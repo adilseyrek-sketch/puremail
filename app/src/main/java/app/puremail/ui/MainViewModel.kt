@@ -1,5 +1,9 @@
 package app.puremail.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,14 +32,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val selection = MutableStateFlow<Sel?>(null)
 
     // Suche: hier statt in der Liste, damit sie beim Zurückkommen aus einer geöffneten Mail erhalten bleibt
-    var searching by androidx.compose.runtime.mutableStateOf(false)
-    var query by androidx.compose.runtime.mutableStateOf("")
-    val serverHits = androidx.compose.runtime.mutableStateListOf<Long>()
-    var serverState by androidx.compose.runtime.mutableStateOf(0) // 0 bereit, 1 sucht, 2 fertig
-    var serverError by androidx.compose.runtime.mutableStateOf<String?>(null)
-    var localHits by androidx.compose.runtime.mutableStateOf<Set<Long>>(emptySet())
+    val searchingState = mutableStateOf(false)
+    val queryState = mutableStateOf("")
+    val serverHits = mutableStateListOf<Long>()
+    val serverStateState = mutableStateOf(0) // 0 bereit, 1 sucht, 2 fertig
+    val serverErrorState = mutableStateOf<String?>(null)
+    val localHitsState = mutableStateOf<Set<Long>>(emptySet())
     var hitsKey: String? = null
-    var focusSearch by androidx.compose.runtime.mutableStateOf(false)
+    var focusSearch by mutableStateOf(false)
 
     /** Suchbegriff in die Liste der letzten 5 Suchen aufnehmen. */
     fun rememberSearch(term: String) {
