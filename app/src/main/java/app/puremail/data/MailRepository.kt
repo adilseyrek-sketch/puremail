@@ -229,7 +229,13 @@ class MailRepository(private val ctx: Context) {
                     db.messages().updateFlags(a.id, path, uid, st.first, st.second)
                 }
             }
-            val removed = known.filter { it >= r.minUid && !r.state.containsKey(it) }
+            for ((uid, st) in r.olderState) {
+                db.messages().updateFlags(a.id, path, uid, st.first, st.second)
+            }
+            // nicht mehr auf dem Server: im Fenster fehlend, oder (nach dem Abgleich) auch ältere
+            val removed = known.filter {
+                !r.state.containsKey(it) && !r.olderState.containsKey(it) && (it >= r.minUid || r.olderChecked)
+            }
             for (chunk in removed.chunked(500)) {
                 db.messages().deleteUids(a.id, path, chunk)
             }

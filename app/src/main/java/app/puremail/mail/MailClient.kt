@@ -37,7 +37,11 @@ object MailClient {
     class FetchResult(
         val state: Map<Long, Pair<Boolean, Boolean>>, // uid -> (gelesen, markiert)
         val fresh: List<MessageEntity>,
-        val minUid: Long
+        val minUid: Long,
+        /** Ältere, auf dem Gerät gespeicherte Nachrichten, die es auf dem Server noch gibt: uid -> (gelesen, markiert). */
+        val olderState: Map<Long, Pair<Boolean, Boolean>> = emptyMap(),
+        /** true, wenn die älteren gespeicherten Nachrichten mit dem Server abgeglichen wurden. */
+        val olderChecked: Boolean = false
     )
 
     class BodyResult(
@@ -271,7 +275,7 @@ object MailClient {
         return withFolder(a, pw, path, Folder.READ_ONLY) { folder ->
             val total = folder.messageCount
             if (total == 0) {
-                FetchResult(emptyMap(), emptyList(), 0L)
+                FetchResult(emptyMap(), emptyList(), 0L, emptyMap(), true)
             } else {
                 val start = maxOf(1, total - window + 1)
                 val msgs = folder.getMessages(start, total)
@@ -305,7 +309,36 @@ object MailClient {
                         }
                     }
                 }
-                FetchResult(state, entities, state.keys.minOrNull() ?: 0L)
+                val minUid = state.keys.minOrNull() ?: 0L
+                // Gespeicherte Nachrichten außerhalb des Fensters abgleichen: auf dem Server (z. B. im Webmail)
+                // gelöschte oder verschobene Nachrichten sonst bleiben in der App stehen.
+                val older = known.filter { it < minUid }.sorted()
+                var olderState: Map<Long, Pair<Boolean, Boolean>> = emptyMap()
+                var olderChecked = false
+                if (older.isEmpty()) {
+                    olderChecked = true
+                } else {
+                    try {
+                        val found = LinkedHashMap<Long, Pair<Boolean, Boolean>>()
+                        for (chunk in older.chunked(2000)) {
+                            val existing = folder.getMessagesByUID(chunk.toLongArray()).filterNotNull().toTypedArray()
+                            if (existing.isNotEmpty()) {
+                                val fpo = FetchProfile()
+                                fpo.add(UIDFolder.FetchProfileItem.UID)
+                                fpo.add(FetchProfile.Item.FLAGS)
+                                folder.fetch(existing, fpo)
+                                for (m in existing) {
+                                    found[folder.getUID(m)] = Pair(m.isSet(Flags.Flag.SEEN), m.isSet(Flags.Flag.FLAGGED))
+                                }
+                            }
+                        }
+                        olderState = found
+                        olderChecked = true
+                    } catch (e: Exception) {
+                        // Abgleich nicht möglich; ältere Nachrichten bleiben unverändert
+                    }
+                }
+                FetchResult(state, entities, minUid, olderState, olderChecked)
             }
         }
     }
